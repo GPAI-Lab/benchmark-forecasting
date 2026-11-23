@@ -271,6 +271,21 @@ def test_compact_and_widen_round_trip_to_float64_and_keep_attrs():
     assert compact_idata(stored) is stored and widen_idata(idata) is idata
 
 
+def test_widening_rebuilds_alpha_that_float32_rounded_to_one():
+    """alpha = alpha_raw + 1 rounds to exactly 1 in float32 when alpha_raw is tiny; the widened
+    posterior has alpha > 1 again, so 1 / (1 - alpha) stays finite."""
+    import xarray as xr
+
+    raw_alpha = np.array([[1.2e-10, 0.5, 3.0]])
+    post = xr.Dataset({"alpha_raw": (("chain", "draw"), raw_alpha),
+                       "alpha": (("chain", "draw"), raw_alpha + 1.0)})
+    stored = compact_idata(az.InferenceData(posterior=post))
+    assert stored.posterior["alpha"].values[0, 0] == 1.0  # the float32 rounding
+    back = widen_idata(stored)
+    assert back.posterior["alpha"].dtype == np.float64
+    assert (back.posterior["alpha"].values > 1.0).all()
+    np.testing.assert_allclose(back.posterior["alpha"].values, raw_alpha + 1.0, rtol=1e-7)
+
 def test_the_accelerating_clock_reduces_to_calendar_time_at_gamma_zero():
     """Same mu at gamma = 0, a faster clock after CLOCK_REF otherwise, and its own cache name."""
     prepared = prepare_dataset(_raw(), top_n=3)

@@ -100,8 +100,21 @@ def compact_idata(idata: az.InferenceData) -> az.InferenceData:
 
 
 def widen_idata(idata: az.InferenceData) -> az.InferenceData:
-    """Every float32 variable back in float64, so nothing downstream computes in float32."""
-    return _cast_floats(idata, idata.groups(), np.float32, np.float64)
+    """Every float32 variable back in float64, so nothing downstream computes in float32.
+
+    The Harvey shape is stored twice, `alpha_raw` and the deterministic `alpha = alpha_raw + 1`.
+    Near alpha = 1, float32 keeps the small `alpha_raw` but rounds `alpha` to exactly 1 (its
+    spacing there is 1.2e-7; draws of alpha_raw go down to 1e-10), where the curve's exponent
+    1 / (1 - alpha) is infinite: posterior predictive draws and saturation dates turned NaN on
+    8 of 25,000 draws of the 2025 holdout. `alpha` is therefore rebuilt in float64 from
+    `alpha_raw`, which also mends caches already written.
+    """
+    out = _cast_floats(idata, idata.groups(), np.float32, np.float64)
+    if out is not idata and "posterior" in out.groups():
+        post = out.posterior
+        if "alpha" in post and "alpha_raw" in post:
+            out.posterior = post.assign(alpha=post["alpha_raw"] + 1.0)
+    return out
 
 
 def thin_cached_fits(fits_dir: Path, thin: int = SAVE_THIN) -> list[Path]:
