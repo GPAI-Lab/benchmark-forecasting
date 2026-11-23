@@ -10,6 +10,7 @@ import pymc as pm
 from benchmark_forecasting import config
 from benchmark_forecasting.data import prepare_dataset
 from benchmark_forecasting.fit import (
+    compact_idata,
     data_fingerprint,
     fit,
     n_divergent,
@@ -17,6 +18,7 @@ from benchmark_forecasting.fit import (
     temporal_holdout,
     thin_cached_fits,
     thin_idata,
+    widen_idata,
 )
 from benchmark_forecasting.model import build_model, sampler_initvals
 
@@ -114,14 +116,21 @@ def test_fit_caches_under_the_given_folder_with_the_documented_name(tmp_path, ca
     cfg = config.ModelConfig()
     samp = config.SamplingConfig(draws=5, tune=5, target_accept=0.95, seed=1, progressbar=False)
     fits = tmp_path / "fits"
-    fit(prepared, cfg, samp, cache_tag="cutoff20260907", fits_dir=fits)
+    sampled, _ = fit(prepared, cfg, samp, cache_tag="cutoff20260907", fits_dir=fits)
     expected = fits / (f"{cfg.slug}_cutoff20260907_ta95_n5t5_s1_nutpie"
                        f"_d{data_fingerprint(prepared)}.nc")
     assert expected.exists(), sorted(p.name for p in fits.iterdir())
     capsys.readouterr()
-    fit(prepared, cfg, samp, cache_tag="cutoff20260907", fits_dir=fits)
+    reloaded, _ = fit(prepared, cfg, samp, cache_tag="cutoff20260907", fits_dir=fits)
     assert "Loading cached fit" in capsys.readouterr().out, "second call must reload the cache"
     assert [p.name for p in fits.iterdir()] == [expected.name]
+    stored = az.from_netcdf(str(expected))
+    assert stored.posterior["L"].dtype == np.float32
+    assert stored.log_likelihood["y"].dtype == np.float32
+    for idata in (sampled, reloaded):
+        assert idata.posterior["L"].dtype == idata.log_likelihood["y"].dtype == np.float64
+    np.testing.assert_array_equal(sampled.posterior["L"].values, reloaded.posterior["L"].values,
+                                  err_msg="sampled and reloaded fits return the same draws")
 
 
 def test_a_new_fit_deletes_the_same_fit_on_older_data(tmp_path):
@@ -225,16 +234,41 @@ def test_thinning_keeps_one_draw_in_four_and_the_full_divergence_count():
 
 
 def test_cached_fits_are_thinned_in_place_once(tmp_path):
-    """The migration rewrites a cache thinned under its own name and date, and skips it after."""
+    """The migration rewrites a cache thinned and in float32 under its own name and date, and
+    skips it after."""
     path = tmp_path / "a_s1_d123456.nc"
     _idata().to_netcdf(str(path))
     os.utime(path, (100, 100))
     assert thin_cached_fits(tmp_path, 4) == [path]
     reloaded = az.from_netcdf(str(path))
     assert reloaded.posterior.sizes["draw"] == 2 and n_divergent(reloaded) == 3
+    assert reloaded.posterior["L"].dtype == reloaded.log_likelihood["y"].dtype == np.float32
     assert path.stat().st_mtime == 100, "thinning is not a use"
     assert thin_cached_fits(tmp_path, 4) == []
     assert sorted(p.name for p in tmp_path.iterdir()) == ["a_s1_d123456.nc"]
+
+
+def test_a_thinned_float64_cache_is_compacted_too(tmp_path):
+    """A cache thinned before the float32 storage is still rewritten, once."""
+    path = tmp_path / "a_s1_d123456.nc"
+    thin_idata(_idata(), 4).to_netcdf(str(path))
+    assert thin_cached_fits(tmp_path, 4) == [path]
+    assert az.from_netcdf(str(path)).posterior["L"].dtype == np.float32
+    assert thin_cached_fits(tmp_path, 4) == []
+
+
+def test_compact_and_widen_round_trip_to_float64_and_keep_attrs():
+    """Storage rounds the posterior and log-likelihood to float32; reading widens them back,
+    with the thinning attrs (the full divergence count) intact."""
+    idata = thin_idata(_idata(), 4)
+    stored = compact_idata(idata)
+    assert stored.posterior["L"].dtype == np.float32
+    assert stored.sample_stats["diverging"].dtype == bool
+    back = widen_idata(stored)
+    assert back.posterior["L"].dtype == back.log_likelihood["y"].dtype == np.float64
+    np.testing.assert_allclose(back.posterior["L"].values, idata.posterior["L"].values, rtol=1e-7)
+    assert n_divergent(back) == 3 and back.sample_stats.attrs["thin"] == 4
+    assert compact_idata(stored) is stored and widen_idata(idata) is idata
 
 
 def test_the_accelerating_clock_reduces_to_calendar_time_at_gamma_zero():

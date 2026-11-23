@@ -30,9 +30,20 @@ def data_fingerprint(prepared: pd.DataFrame) -> str:
     return hashlib.md5(payload.encode()).hexdigest()[:6]
 
 
-# One draw in four is kept: the draws are strongly autocorrelated, so this costs little effective
-# sample size, and the caches take a quarter of the disk (23 GB at cutoff 2026-10-01 before).
+# One draw in four is kept, so the caches take a quarter of the disk. It is not free: nutpie's
+# draws are nearly independent (the kept ones autocorrelate by about 0.02), so the parameters
+# that mix well lose most of their effective sample size; the slow hyperparameters, which set a
+# fit's smallest ESS, lose little. What is left is enough: bulk ESS >= 566 and tail ESS >= 279
+# over 2,000 kept draws, and the saturation dates of two chains against the other two differ by
+# a few days at the median.
 SAVE_THIN = 4
+
+# The caches store the posterior and the pointwise log-likelihood in float32, half the disk of
+# float64. The rounding (relative 6e-8) is far below the Monte Carlo error of anything read off a
+# fit; `widen_idata` turns them back into float64 on load, so every computation downstream (the
+# Harvey inversion near alpha = 1, 1 - L near 1, the clock's exponential, PSIS) runs in float64.
+STORE_DTYPE = np.float32
+STORE_GROUPS = ("posterior", "log_likelihood")
 
 
 def thin_idata(idata: az.InferenceData, thin: int = SAVE_THIN) -> az.InferenceData:
@@ -68,15 +79,41 @@ def n_divergent(idata: az.InferenceData) -> int:
     return int(stats.attrs.get("n_divergent_sampled", stats["diverging"].sum()))
 
 
+def _cast_floats(idata: az.InferenceData, groups, src, dst) -> az.InferenceData:
+    """`idata` with the `src` floating variables of `groups` cast to `dst`; the same object when
+    there is none, so a caller can tell whether anything changed."""
+    out, changed = {}, False
+    for name in idata.groups():
+        ds = idata[name]
+        if name in groups:
+            cast = {v: ds[v].astype(dst) for v in ds.data_vars if ds[v].dtype == src}
+            if cast:
+                ds = ds.assign(cast)  # keeps the group's attrs (thinning, sampler)
+                changed = True
+        out[name] = ds
+    return az.InferenceData(**out) if changed else idata
+
+
+def compact_idata(idata: az.InferenceData) -> az.InferenceData:
+    """The posterior and log-likelihood in `STORE_DTYPE`, as a cache stores them."""
+    return _cast_floats(idata, STORE_GROUPS, np.float64, STORE_DTYPE)
+
+
+def widen_idata(idata: az.InferenceData) -> az.InferenceData:
+    """Every float32 variable back in float64, so nothing downstream computes in float32."""
+    return _cast_floats(idata, idata.groups(), np.float32, np.float64)
+
+
 def thin_cached_fits(fits_dir: Path, thin: int = SAVE_THIN) -> list[Path]:
-    """Thin every cache of `fits_dir` that is not yet, in place (written to a temporary file,
-    then swapped in, so a reader never sees a half-written cache). Returns the thinned files."""
+    """Thin and compact (`compact_idata`) every cache of `fits_dir` that is not yet, in place
+    (written to a temporary file, then swapped in, so a reader never sees a half-written cache).
+    Returns the rewritten files."""
     done = []
     for path in sorted(Path(fits_dir).glob("*.nc")):
         if _cache_stem(path) is None:
             continue
         idata = az.from_netcdf(str(path))
-        thinned = thin_idata(idata, thin)
+        thinned = compact_idata(thin_idata(idata, thin))
         if thinned is idata:
             continue
         thinned.load()
@@ -169,7 +206,8 @@ def fit(
 
     if use_cache and cache_path.exists():
         print(f"  Loading cached fit: {cache_path}")
-        idata = thin_idata(az.from_netcdf(str(cache_path)))  # a cache from before SAVE_THIN
+        # thin_idata: a cache from before SAVE_THIN
+        idata = widen_idata(thin_idata(az.from_netcdf(str(cache_path))))
         os.utime(cache_path)  # mark it used, for `prune_stale_fits`
         return idata, model
 
@@ -205,8 +243,9 @@ def fit(
                 idata_kwargs={"log_likelihood": True},
             )
 
-    # Thinned before the cache, so a fit returns the same draws whether sampled or reloaded.
-    idata = thin_idata(idata)
+    # Thinned and rounded to float32 before the cache, so a fit returns the same draws whether
+    # sampled or reloaded.
+    idata = compact_idata(thin_idata(idata))
     if use_cache:
         fits_dir.mkdir(parents=True, exist_ok=True)
         idata.to_netcdf(str(cache_path))
@@ -218,7 +257,7 @@ def fit(
                 old.unlink()
                 print(f"  Removed stale fit: {old.name}")
 
-    return idata, model
+    return widen_idata(idata), model
 
 
 def temporal_holdout(

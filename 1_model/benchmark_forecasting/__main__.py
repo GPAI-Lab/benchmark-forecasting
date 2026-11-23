@@ -40,7 +40,7 @@ def main() -> None:
                          help="cutoff folder tag, e.g. cutoff20261001 (default: every cutoff)")
     p_prune.add_argument("--dry-run", action="store_true", help="list without deleting")
     p_thin = sub.add_parser("thin-fits",
-                            help="keep one draw in four in the caches sampled before thinning")
+                            help="keep one draw in four, in float32, in the caches written before")
     p_thin.add_argument("--cutoff", default=None,
                         help="cutoff folder tag, e.g. cutoff20261001 (default: every cutoff)")
     args = parser.parse_args()
@@ -65,7 +65,7 @@ def main() -> None:
         from benchmark_forecasting.fit import SAVE_THIN, thin_cached_fits
         for fits_dir in _fits_dirs(args.cutoff):
             done = thin_cached_fits(fits_dir)
-            print(f"{fits_dir}: {len(done)} cache(s) thinned to one draw in {SAVE_THIN}")
+            print(f"{fits_dir}: {len(done)} cache(s) rewritten to one draw in {SAVE_THIN}, float32")
     elif args.command == "prune-fits":
         from benchmark_forecasting.fit import prune_stale_fits
         for fits_dir in _fits_dirs(args.cutoff):
