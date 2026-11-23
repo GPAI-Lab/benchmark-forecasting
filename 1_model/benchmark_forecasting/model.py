@@ -21,6 +21,98 @@ K_TABLE = dict(mean=0.005, sd=0.002, sigma_scale=0.005, clamp=False, x_lo=1e-30,
 ALPHA_TABLE = dict(mean=1.5, sd=0.5, sigma_scale=0.5, clamp=False, x_lo=1e-4, x_hi=30.0)
 
 
+# The shared clocks (cfg.clock): reference date where clock time runs at calendar speed,
+# chosen inside the data so k keeps the scale of its calendar prior; the prior sd of the
+# acceleration rate gamma in 2025 (per year; 0.3 lets the speed vary by e^{+-0.6} over two
+# years); and, for the logistic clock, the Beta prior on phi, the share of its maximum speed the
+# clock had reached in 2025 (1/phi is the ceiling on the speed-up). Beta(2, 9): phi between 0.1
+# and 0.3 judged credible (59 %), 0.5 or more unlikely (1 %), a pure exponential (phi < 0.05)
+# not excluded (9 %); median ceiling x6. The logistic clock samples the early rate r of its
+# log-speed rather than gamma = r (1 - phi): with gamma held, phi -> 1 sends r = gamma / (1 - phi)
+# to infinity and the clock to a step at CLOCK_REF, a flat region where two of four nutpie chains
+# stalled at step size 1e-4 (2026-11-20). With r held, phi -> 1 is calendar time. r ~ N(0, 0.35)
+# gives gamma a prior sd of 0.29, close to the accelerating clock's.
+CLOCK_REF = pd.Timestamp("2025-01-01")
+CLOCK_GAMMA_SD = 0.3
+CLOCK_R_SD = 0.35
+CLOCK_PHI_ALPHA, CLOCK_PHI_BETA = 2.0, 9.0
+
+
+def _ratio(x, fn, series):
+    """fn(x) / x, with a Taylor series near x = 0 where the ratio is 0/0; the safe denominator
+    keeps the gradient of the unused branch finite."""
+    small = pt.abs(x) < 1e-4
+    x_safe = pt.switch(small, 1.0, x)
+    return pt.switch(small, series(x), fn(x_safe) / x_safe)
+
+
+def _clock(days, rate, phi=None):
+    """Clock time in days at `days` since CLOCK_REF, the integral of the clock's speed s.
+
+    Exponential (phi None): s = exp(gamma y), rate = gamma, y in years, clock
+    (exp(gamma y) - 1) / gamma. Logistic: s = 1 / (phi + (1 - phi) exp(-r y)), rate = r, the
+    log-speed's early rate; it grows at gamma = r (1 - phi) in 2025 and the speed tends to
+    1 / phi. The clock is log(1 + phi (exp(r y) - 1)) / (phi r), the exponential one at phi = 0
+    and calendar time at phi = 1. Both are written as products of ratios that stay finite as the
+    rate or phi go to 0.
+    """
+    y = days / 365.25
+    expm1_rel = (pt.expm1, lambda x: 1.0 + x / 2.0 + x**2 / 6.0)
+    if phi is None:
+        return days * _ratio(rate * y, *expm1_rel)
+    z = rate * y
+    w = phi * pt.expm1(z)  # > -phi > -1 for any sign of gamma
+    log1p_rel = _ratio(w, pt.log1p, lambda x: 1.0 - x / 2.0 + x**2 / 3.0)
+    return days * _ratio(z, *expm1_rel) * log1p_rel
+
+
+def _np_ratio(x, fn, series):
+    """NumPy twin of `_ratio`."""
+    x = np.asarray(x, dtype=float)
+    small = np.abs(x) < 1e-6
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(small, series(x), fn(np.where(small, 1.0, x)) / np.where(small, 1.0, x))
+
+
+_EXPM1_REL = (np.expm1, lambda x: 1.0 + x / 2.0)
+_LOG1P_REL = (np.log1p, lambda x: 1.0 - x / 2.0)
+
+
+def clock_days(days, gamma, phi=None):
+    """NumPy twin of `_clock`: clock time at `days` calendar days since CLOCK_REF.
+
+    `gamma` is the exponential clock's rate, or the logistic clock's early rate r when `phi` is
+    given (the parameters of `build_model`: clock_gamma, or clock_r and clock_phi). Arrays
+    broadcast.
+    """
+    days = np.asarray(days, dtype=float)
+    z = gamma * days / 365.25
+    if phi is None:
+        return days * _np_ratio(z, *_EXPM1_REL)
+    w = phi * np.expm1(z)
+    return days * _np_ratio(z, *_EXPM1_REL) * _np_ratio(w, *_LOG1P_REL)
+
+
+def calendar_days(clock, gamma, phi=None):
+    """Inverse of `clock_days`: the calendar day (since CLOCK_REF) the clock reaches `clock`.
+
+    +inf where a slowing clock (negative rate) never gets there: its total time to come is
+    bounded, 365.25 / -gamma for the exponential.
+    """
+    clock = np.asarray(clock, dtype=float)
+    u = gamma * clock / 365.25
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if phi is None:
+            out = clock * _np_ratio(u, *_LOG1P_REL)
+            reachable = u > -1.0
+        else:
+            # y = log1p(expm1(phi r c) / phi) / r, as a product of ratios finite at r = 0.
+            v = np.expm1(phi * u) / phi
+            out = clock * _np_ratio(phi * u, *_EXPM1_REL) * _np_ratio(v, *_LOG1P_REL)
+            reachable = v > -1.0
+    return np.where(reachable, out, np.inf)
+
+
 def _xi_table(top_n: int) -> dict:
     return dict(mean=0.05 + top_n / 50, sd=0.02, sigma_scale=0.05, clamp=True, x_lo=1e-5, x_hi=2.0)
 
@@ -214,7 +306,27 @@ def build_model(prepared: pd.DataFrame, cfg: ModelConfig) -> pm.Model:
             k_sigma = pm.HalfNormal("k_sigma", sigma=0.005, dims=None if joint else "benchmark")
             k = pm.Gamma("k", mu=k_mu, sigma=k_sigma, dims="benchmark")
 
-        logits = k[idx] * (t - tau[idx])
+        if cfg.clock in ("accelerating", "logistic"):
+            # Shared clock g (see _clock): k is the growth rate per day of clock time, which
+            # equals a calendar day at CLOCK_REF.
+            origin_days = (
+                d.groupby("benchmark_idx")["release_date"].min() - CLOCK_REF
+            ).dt.days.to_numpy()
+            origin = pm.Data("clock_origin", origin_days, dims="benchmark")
+            if cfg.clock == "logistic":
+                phi = pm.Beta("clock_phi", alpha=CLOCK_PHI_ALPHA, beta=CLOCK_PHI_BETA)
+                rate = pm.Normal("clock_r", mu=0.0, sigma=CLOCK_R_SD)
+                pm.Deterministic("clock_gamma", rate * (1.0 - phi))
+            else:
+                phi = None
+                rate = pm.Normal("clock_gamma", mu=0.0, sigma=CLOCK_GAMMA_SD)
+            logits = k[idx] * (
+                _clock(t + origin[idx], rate, phi) - _clock(tau[idx] + origin[idx], rate, phi)
+            )
+        elif cfg.clock == "calendar":
+            logits = k[idx] * (t - tau[idx])
+        else:
+            raise ValueError(f"Unsupported clock: {cfg.clock}")
 
         # Sigmoid family
         if cfg.sigmoid == "logistic":

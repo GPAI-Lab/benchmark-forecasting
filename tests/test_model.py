@@ -235,3 +235,85 @@ def test_cached_fits_are_thinned_in_place_once(tmp_path):
     assert path.stat().st_mtime == 100, "thinning is not a use"
     assert thin_cached_fits(tmp_path, 4) == []
     assert sorted(p.name for p in tmp_path.iterdir()) == ["a_s1_d123456.nc"]
+
+
+def test_the_accelerating_clock_reduces_to_calendar_time_at_gamma_zero():
+    """Same mu at gamma = 0, a faster clock after CLOCK_REF otherwise, and its own cache name."""
+    prepared = prepare_dataset(_raw(), top_n=3)
+    cal = build_model(prepared, config.ModelConfig())
+    acc_cfg = config.ModelConfig(clock="accelerating")
+    acc = build_model(prepared, acc_cfg)
+    assert "accel" in acc_cfg.slug and "accel" not in config.ModelConfig().slug
+    point = cal.initial_point()
+    # mu as a function of the value variables (compiling the random variable would draw them).
+    mu_cal = cal.compile_fn(cal.replace_rvs_by_values([cal["mu"]])[0], inputs=cal.value_vars,
+                            on_unused_input="ignore")(point)
+    mu_acc_fn = acc.compile_fn(acc.replace_rvs_by_values([acc["mu"]])[0],
+                               inputs=acc.value_vars, on_unused_input="ignore")
+    for gamma in (0.0, 1e-7):
+        mu_acc = mu_acc_fn({**point, "clock_gamma": np.array(gamma)})
+        assert np.allclose(mu_acc, mu_cal, rtol=1e-6)
+    # A positive gamma speeds the clock up after 2025: the latest scores sit further from tau.
+    assert not np.allclose(mu_acc_fn({**point, "clock_gamma": np.array(0.5)}), mu_cal)
+    logp = acc.compile_logp()({**point, "clock_gamma": np.array(0.0)})
+    dlogp = acc.compile_dlogp()({**point, "clock_gamma": np.array(0.0)})
+    assert np.isfinite(logp) and np.all(np.isfinite(dlogp)), "the Taylor branch keeps gradients"
+
+
+def test_the_logistic_clock_integrates_its_speed_and_tends_to_the_exponential():
+    """Closed form against a numerical integral; phi -> 0 gives the exponential clock."""
+    import pytensor
+    import pytensor.tensor as pt
+    from scipy.integrate import quad
+
+    from benchmark_forecasting.model import _clock
+
+    d, g, f = pt.dvector("d"), pt.dscalar("g"), pt.dscalar("f")
+    logistic = pytensor.function([d, g, f], _clock(d, g, f))
+    expo = pytensor.function([d, g], _clock(d, g))
+    days = np.array([-2500.0, -400.0, 0.0, 1e-3, 365.0, 2000.0])
+    for r, phi in ((0.3, 0.2), (-0.15, 0.4), (0.3, 0.05), (1e-7, 0.3), (0.3, 0.97)):
+        def speed(u, phi=phi, r=r):
+            return 365.25 / (phi + (1 - phi) * np.exp(-r * u))
+
+        want = [quad(speed, 0, x / 365.25)[0] for x in days]
+        assert np.allclose(logistic(days, r, phi), want, rtol=1e-6, atol=1e-6)
+    assert np.allclose(logistic(days, 0.25, 1e-9), expo(days, 0.25), rtol=1e-6)
+    assert np.allclose(logistic(days, 0.0, 0.2), days)
+    # phi -> 1 is calendar time whatever the rate (the reason the model samples r, not gamma).
+    assert np.allclose(logistic(days, 0.5, 1 - 1e-9), days, rtol=1e-6)
+
+
+def test_the_logistic_clock_model_has_finite_gradients_and_its_own_cache_name():
+    prepared = prepare_dataset(_raw(), top_n=3)
+    cfg = config.ModelConfig(clock="logistic")
+    assert "logiclock" in cfg.slug
+    model = build_model(prepared, cfg)
+    point = model.initial_point()
+    assert "clock_phi_logodds__" in point
+    for r in (0.0, 0.2, -0.2):
+        p = {**point, "clock_r": np.array(r)}
+        assert np.isfinite(model.compile_logp()(p))
+        assert np.all(np.isfinite(model.compile_dlogp()(p)))
+
+
+def test_the_numpy_clock_matches_the_model_clock_and_inverts_it():
+    import pytensor
+    import pytensor.tensor as pt
+
+    from benchmark_forecasting.model import _clock, calendar_days, clock_days
+
+    d, g, f = pt.dvector("d"), pt.dscalar("g"), pt.dscalar("f")
+    logistic = pytensor.function([d, g, f], _clock(d, g, f))
+    expo = pytensor.function([d, g], _clock(d, g))
+    days = np.array([-2500.0, -400.0, 0.0, 1e-3, 365.0, 2000.0])
+    for rate in (0.25, -0.1, 0.0, 1e-8):
+        assert np.allclose(clock_days(days, rate), expo(days, rate), rtol=1e-9)
+        assert np.allclose(calendar_days(clock_days(days, rate), rate), days, atol=1e-6)
+        for phi in (0.05, 0.2, 0.6):
+            c = clock_days(days, rate, phi)
+            assert np.allclose(c, logistic(days, rate, phi), rtol=1e-9)
+            assert np.allclose(calendar_days(c, rate, phi), days, atol=1e-6)
+    # A slowing clock has a bounded future: past it, the calendar day is +inf.
+    assert np.isinf(calendar_days(365.25 / 0.5 + 1.0, -0.5))
+    assert np.isinf(calendar_days(1e6, -0.5, 0.2))

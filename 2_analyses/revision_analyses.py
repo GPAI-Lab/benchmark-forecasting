@@ -31,6 +31,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 import json  # noqa: E402
 import sys  # noqa: E402
+from dataclasses import replace  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1] if "__file__" in globals() else Path.cwd()
@@ -802,11 +803,14 @@ if "cqr" in STAGES:
 # The Beta hyperprior on the asymptote only exists for sd < sqrt(mu(1-mu)) on the
 # rescaled axis, which caps sd at 0.092 when L_min = 0.75 and at 0.135 when
 # L_min = 0.50.  The widths below are the largest round values inside those caps.
+# Each is the main model (`ALL_MODEL_CONFIGS[MAIN_MODEL]`, its clock included) with the
+# asymptote prior changed.
 PRIOR_VARIANTS = {
-    "Main ($L_{\\min}{=}0.75$, sd 0.02)": bf.ModelConfig(sigmoid="harvey", joint=True, top_n=3, skew=True),
-    "Low floor ($L_{\\min}{=}0.50$)": bf.ModelConfig(sigmoid="harvey", joint=True, top_n=3, skew=True, L_min=0.50),
-    "Weak prior (sd 0.05)": bf.ModelConfig(sigmoid="harvey", joint=True, top_n=3, skew=True, L_prior_sd=0.05),
-    "Low floor + weaker prior (sd 0.10)": bf.ModelConfig(sigmoid="harvey", joint=True, top_n=3, skew=True, L_min=0.50, L_prior_sd=0.10),
+    "Main ($L_{\\min}{=}0.75$, sd 0.02)": ALL_MODEL_CONFIGS[MAIN_MODEL],
+    "Low floor ($L_{\\min}{=}0.50$)": replace(ALL_MODEL_CONFIGS[MAIN_MODEL], L_min=0.50),
+    "Weak prior (sd 0.05)": replace(ALL_MODEL_CONFIGS[MAIN_MODEL], L_prior_sd=0.05),
+    "Low floor + weaker prior (sd 0.10)": replace(ALL_MODEL_CONFIGS[MAIN_MODEL], L_min=0.50,
+                                                  L_prior_sd=0.10),
 }
 
 if "priors" in STAGES:

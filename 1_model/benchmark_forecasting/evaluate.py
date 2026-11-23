@@ -6,6 +6,7 @@ import pandas as pd
 from scipy.stats import energy_distance
 
 from benchmark_forecasting.config import ErrorMetric
+from benchmark_forecasting.model import CLOCK_REF, calendar_days, clock_days
 
 
 def crps_score(idata: az.InferenceData) -> float:
@@ -206,6 +207,58 @@ def conformal_prediction_coverage(
     }
 
 
+def _clock_draws(posterior) -> tuple[np.ndarray, np.ndarray | None] | None:
+    """The shared clock's parameters per draw, shape (1, samples), or None in calendar time.
+
+    (gamma, None) for the exponential clock, (r, phi) for the logistic one, as `clock_days`
+    takes them.
+    """
+    def _scalar(name: str) -> np.ndarray:
+        return posterior[name].stack(sample=("chain", "draw")).to_numpy()[None, :]
+
+    if "clock_phi" in posterior:
+        return _scalar("clock_r"), _scalar("clock_phi")
+    if "clock_gamma" in posterior:
+        return _scalar("clock_gamma"), None
+    return None
+
+
+def _origin_days(starts: pd.Series) -> np.ndarray:
+    """Each benchmark's first frontier date in days since CLOCK_REF, shape (benchmarks, 1)."""
+    return (pd.to_datetime(starts) - CLOCK_REF).dt.days.to_numpy(dtype=float)[:, None]
+
+
+def curve_argument(posterior, k: np.ndarray, tau: np.ndarray, t_days: np.ndarray,
+                   starts: pd.Series) -> np.ndarray:
+    """The sigmoid's argument z at `t_days` (days since each benchmark's start), per draw.
+
+    k (t - tau) in calendar time; with a shared clock g, k (g(t) - g(tau)), as in `build_model`.
+    k and tau are (benchmarks, samples), t_days broadcasts against them.
+    """
+    clock = _clock_draws(posterior)
+    if clock is None:
+        return k * (t_days - tau)
+    origin = _origin_days(starts)
+    return k * (clock_days(t_days + origin, *clock) - clock_days(tau + origin, *clock))
+
+
+def crossing_days(posterior, k: np.ndarray, tau: np.ndarray, z_star: np.ndarray,
+                  starts: pd.Series) -> np.ndarray:
+    """Days since each benchmark's start at which the sigmoid's argument reaches `z_star`.
+
+    The inverse of `curve_argument`: tau + z*/k in calendar time, g^-1(g(tau) + z*/k) with a
+    clock (+inf where a slowing clock never gets there). NaN where k <= 0.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dz = z_star / np.where(k > 0, k, np.nan)
+    clock = _clock_draws(posterior)
+    if clock is None:
+        return tau + dz
+    origin = _origin_days(starts)
+    target = clock_days(tau + origin, *clock) + dz
+    return np.where(np.isnan(dz), np.nan, calendar_days(target, *clock) - origin)
+
+
 def saturation_dates(
     idata: az.InferenceData,
     *,
@@ -267,15 +320,16 @@ def saturation_dates(
     else:
         z_star = np.full_like(k, np.log(f / (1.0 - f)))
 
-    with np.errstate(divide="ignore", invalid="ignore"):
-        t_star = tau + z_star / np.where(k > 0, k, np.nan)
+    t_star = crossing_days(posterior, k, tau, z_star, starts)
 
     start_days = starts.to_numpy().astype("datetime64[D]").astype(float)  # days since epoch
     date_days = start_days[:, None] + t_star
 
     max_days = float(pd.Timestamp(max_date).to_datetime64().astype("datetime64[D]").astype(int))
     min_days = float(pd.Timestamp("1990-01-01").to_datetime64().astype("datetime64[D]").astype(int))
-    date_days = np.clip(np.nan_to_num(date_days, nan=max_days), min_days, max_days)
+    date_days = np.clip(
+        np.nan_to_num(date_days, nan=max_days, posinf=max_days), min_days, max_days
+    )
 
     target_days = float(
         pd.Timestamp(target_date).to_datetime64().astype("datetime64[D]").astype(int)
@@ -345,7 +399,7 @@ def saturated_proportion(
 
     k = _stack("k")
     tau = _stack("tau")
-    z = k * (t_target[:, None] - tau)
+    z = curve_argument(posterior, k, tau, t_target[:, None], starts)
 
     if "alpha" in posterior:
         alpha = _stack("alpha")

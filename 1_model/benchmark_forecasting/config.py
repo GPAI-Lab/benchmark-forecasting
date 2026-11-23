@@ -101,6 +101,16 @@ class ModelConfig:
     # (r-hat up to 1.75, bulk ESS 7 on the 2026-10-01 cutoff). On by default since 2026-10-02;
     # the slug carries `marg` so a cache of the sampled hierarchy is never reloaded as this.
     hyper_marginalised: bool = True
+    # The time each curve runs on. "calendar": days. "accelerating": a clock shared by every
+    # benchmark whose speed grows as exp(gamma * years since model.CLOCK_REF), gamma estimated
+    # (prior centred on 0, i.e. on the calendar model). It encodes the cross-benchmark trend of
+    # the growth rate with the inflection date: a benchmark crossing its midpoint later crosses
+    # it faster. "logistic": the same clock with a speed that levels off at 1/phi times its 2025
+    # value, phi estimated (prior in model.py); it ties the exponential in LOO and does slightly
+    # worse in every temporal holdout, phi staying at its prior, so it is not in the grid. The
+    # grid's joint variants use "accelerating" (`JOINT_CLOCK`); the independent ones stay on
+    # calendar time, since a clock shared across benchmarks is what they exclude.
+    clock: Literal["calendar", "accelerating", "logistic"] = "calendar"
 
     @property
     def slug(self) -> str:
@@ -128,6 +138,10 @@ class ModelConfig:
             parts.append("Lb1")
         if self.hyper_marginalised and not self.joint:
             parts.append("marg")
+        if self.clock == "accelerating":
+            parts.append("accel")
+        elif self.clock == "logistic":
+            parts.append("logiclock")
         if self.L_fixed:
             # Count plus a short digest of the (benchmark, value) pairs, so two different pinned
             # sets never share a cache file.
@@ -195,15 +209,24 @@ def cutoff_tag(cutoff) -> str:
 
 
 MAIN_MODEL = "Harvey Joint (skew)"
+# The clock of the joint variants. Against calendar time, the accelerating clock lowers the CRPS
+# of the main model's temporal holdouts by 13 to 19 % at the 2023 to 2026 cutoffs (gamma about
+# 0.2 per year, clearly positive from 2025 on); its full-data LOO gain (+12.7, se 6.2) rests on
+# points with Pareto k > 0.7.
+JOINT_CLOCK = "accelerating"
 # The eight variants of the sensitivity grid: sigmoid × structure × likelihood, top-3 frontier.
 ALL_MODEL_CONFIGS: dict[str, ModelConfig] = {
-    "Harvey Joint (skew)": ModelConfig(sigmoid="harvey", joint=True, top_n=3, skew=True),
-    "Harvey Joint (normal)": ModelConfig(sigmoid="harvey", joint=True, top_n=3, skew=False),
+    "Harvey Joint (skew)": ModelConfig(sigmoid="harvey", joint=True, top_n=3, skew=True,
+                                       clock=JOINT_CLOCK),
+    "Harvey Joint (normal)": ModelConfig(sigmoid="harvey", joint=True, top_n=3, skew=False,
+                                         clock=JOINT_CLOCK),
     "Harvey Independent (skew)": ModelConfig(sigmoid="harvey", joint=False, top_n=3, skew=True),
     "Harvey Independent (normal)": ModelConfig(sigmoid="harvey", joint=False, top_n=3,
                                                skew=False),
-    "Logistic Joint (skew)": ModelConfig(sigmoid="logistic", joint=True, top_n=3, skew=True),
-    "Logistic Joint (normal)": ModelConfig(sigmoid="logistic", joint=True, top_n=3, skew=False),
+    "Logistic Joint (skew)": ModelConfig(sigmoid="logistic", joint=True, top_n=3, skew=True,
+                                         clock=JOINT_CLOCK),
+    "Logistic Joint (normal)": ModelConfig(sigmoid="logistic", joint=True, top_n=3, skew=False,
+                                           clock=JOINT_CLOCK),
     "Logistic Independent (skew)": ModelConfig(sigmoid="logistic", joint=False, top_n=3,
                                                skew=True),
     "Logistic Independent (normal)": ModelConfig(sigmoid="logistic", joint=False, top_n=3,

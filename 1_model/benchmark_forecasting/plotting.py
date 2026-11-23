@@ -19,6 +19,8 @@ from matplotlib.figure import Figure
 from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 
+from benchmark_forecasting.evaluate import curve_argument
+
 DashStyle = str | tuple[float, tuple[float, ...]]
 
 Language = Literal["en", "fr"]
@@ -729,8 +731,8 @@ def plot_saturation_proportion_posterior(
         posterior["tau"].stack(sample=("chain", "draw")).transpose("benchmark", "sample").to_numpy()
     )
 
-    # z = k*(t - tau) (broadcast t_target over samples)
-    z = k * (t_target[:, None] - tau)
+    # z = k*(t - tau), or k*(g(t) - g(tau)) with a shared clock g (broadcast over samples)
+    z = curve_argument(posterior, k, tau, t_target[:, None], starts)
 
     # --- Sigmoid: Harvey if alpha exists, else logistic ---
     if "alpha" in posterior:
