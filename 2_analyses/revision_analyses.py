@@ -556,13 +556,15 @@ if "cheap" in STAGES:
 # The submitted validation trains before 2025-01-01 and tests up to the data cutoff, a
 # horizon of about a year and a half, while the headline claim spans four years.  We push
 # the cutoff back to 2024 and 2023.  The 2022 cutoff is left out: only three benchmarks have
-# MIN_TRAIN_POINTS pre-cutoff points then, too few to say anything.  The retrospective filter (at least
+# MIN_TRAIN_POINTS pre-cutoff points then, too few to say anything.  The 2026 cutoff tests
+# the shortest horizon on the most recent progress; its test points are a subset of the 2025
+# cutoff's, so it adds a later training set rather than new observations.  The retrospective filter (at least
 # MIN_TRAIN_POINTS pre-cutoff frontier observations) removes any benchmark that barely existed at the time, so the
 # earlier cutoffs are evaluated on progressively fewer benchmarks — a limitation of
 # the exercise that we report rather than hide.
 
 # %%
-RETRO_CUTOFFS = ["2023-01-01", "2024-01-01", "2025-01-01"]
+RETRO_CUTOFFS = ["2023-01-01", "2024-01-01", "2025-01-01", "2026-01-01"]
 
 if "retro" in STAGES:
     retro_rows = []

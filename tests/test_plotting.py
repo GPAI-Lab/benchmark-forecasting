@@ -148,3 +148,56 @@ def test_a_long_legend_goes_beside_the_panel():
     assert plotting._legend_outside_entries(
         "Autonomous SWE", names, pd.DataFrame({"benchmark": names}), style
     ) == [(n, n) for n in names]
+
+
+def _holdout_predictions(n_bench=12, per_bench=10, seed=0):
+    """Synthetic holdout whose test points miss together within a benchmark, as real ones do:
+    each benchmark's truths share a bias the predictions do not have."""
+    import arviz as az
+    import numpy as np
+    import xarray as xr
+
+    rng = np.random.default_rng(seed)
+    n = n_bench * per_bench
+    labels = np.repeat([f"b{i}" for i in range(n_bench)], per_bench)
+    offset = np.repeat(rng.normal(0, 1, n_bench), per_bench)
+    bias = np.repeat(rng.normal(0, 0.7, n_bench), per_bench)
+    y_true = offset + bias + rng.normal(0, 1, n)
+    y = offset[:, None, None] + rng.normal(0, 1, (n, 1, 400))
+    pred = xr.Dataset(
+        {"y": (("obs", "chain", "draw"), y), "y_true": (("obs",), y_true),
+         "benchmark_label": (("obs",), labels)},
+    )
+    return az.InferenceData(predictions=pred)
+
+
+def test_calibration_bands_contain_the_point_and_widen_when_benchmarks_cluster():
+    idata = _holdout_predictions()
+    cov = plotting.calibration_coverage(idata, n_points=10)
+    assert ((cov["lower"] <= cov["observed"]) & (cov["observed"] <= cov["upper"])).all()
+    # Resampling points instead of benchmarks ignores the shared offsets: narrower bands.
+    pointwise = idata.copy()
+    del pointwise.predictions["benchmark_label"]
+    narrow = plotting.calibration_coverage(pointwise, n_points=10)
+    assert (narrow["upper"] - narrow["lower"]).mean() < (cov["upper"] - cov["lower"]).mean()
+    fig, _ = plotting.plot_calibration_curve(idata, n_points=10)
+    plt.close(fig)
+
+
+def test_calibration_legend_names_the_points_empirical():
+    fig, ax = plotting.plot_calibration_curve(_holdout_predictions(), n_points=10)
+    legend = ax.get_legend()
+    texts = [t.get_text() for t in legend.get_texts()]
+    assert texts == ["Empirical", "Perfect"]
+    assert legend.legend_handles[1].get_linestyle() == "--"  # the diagonal is "Perfect"
+    plt.close(fig)
+
+
+def test_calibration_figures_state_the_holdout_cutoff():
+    idata = _holdout_predictions()
+    idata.predictions.attrs["holdout_cutoff"] = "2025-01-01"
+    for language, want in (("en", "Train cutoff: Jan 2025"), ("fr", "Coupure : janv. 2025")):
+        style = plotting.PlotStyle(language=language, document_type="paper")
+        fig, ax = plotting.plot_calibration_curve(idata, n_points=10, plot_style=style)
+        assert want in [t.get_text() for t in ax.texts]
+        plt.close(fig)

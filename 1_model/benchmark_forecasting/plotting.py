@@ -297,37 +297,86 @@ def save_figure(fig: Figure, path: str | Path, *, dpi: int = 300, also_svg: bool
     return path
 
 
-def plot_calibration_curve(
+def calibration_coverage(
     idata: az.InferenceData,
     n_points: int = 20,
-    plot_style: PlotStyle = DEFAULT_STYLE,
-) -> tuple[Figure, Axes]:
-    """Plot a posterior predictive calibration curve.
+    *,
+    ci_level: float = 0.95,
+    n_boot: int = 2000,
+    seed: int = 0,
+) -> pd.DataFrame:
+    """Observed coverage of central predictive intervals, with a bootstrap interval.
 
-    Expects `idata.predictions` to contain:
-    - y: posterior predictive samples, shape (obs, chain, draw)
-    - y_true: held-out observations, shape (obs,)
+    Expects `idata.predictions` to contain y (posterior predictive samples, obs x chain x draw)
+    and y_true (held-out observations); with `benchmark_label` (as `fit.temporal_holdout`
+    writes it), the bootstrap resamples whole benchmarks, since the test points of one
+    benchmark are strongly dependent and an interval treating them as independent would be far
+    too narrow. Without it, points are resampled.
     """
     y_pred = idata.predictions.stack(sample=("chain", "draw"))["y"].to_numpy()
     y_true = idata.predictions["y_true"].to_numpy()
 
-    confidence_levels = np.linspace(0.01, 0.99, n_points)
-    observed_coverage: list[float] = []
-    for p in confidence_levels:
-        q_lo = (1 - p) / 2
-        q_hi = 1 - q_lo
-        lo = np.quantile(y_pred, q_lo, axis=1)
-        hi = np.quantile(y_pred, q_hi, axis=1)
-        observed_coverage.append(float(np.mean((y_true >= lo) & (y_true <= hi))))
+    levels = np.linspace(0.01, 0.99, n_points)
+    q_lo = np.quantile(y_pred, (1 - levels) / 2, axis=1)  # (levels, obs)
+    q_hi = np.quantile(y_pred, (1 + levels) / 2, axis=1)
+    hits = ((y_true >= q_lo) & (y_true <= q_hi)).astype(float)  # (levels, obs)
+
+    if "benchmark_label" in idata.predictions:
+        groups = pd.factorize(idata.predictions["benchmark_label"].to_numpy())[0]
+    else:
+        groups = np.arange(len(y_true))
+    n_groups = groups.max() + 1
+    hits_by_group = np.zeros((len(levels), n_groups))
+    np.add.at(hits_by_group.T, groups, hits.T)
+    size_by_group = np.bincount(groups, minlength=n_groups).astype(float)
+
+    # Each bootstrap replicate weights the groups by how many times they were drawn.
+    rng = np.random.default_rng(seed)
+    weights = rng.multinomial(n_groups, np.full(n_groups, 1.0 / n_groups), size=n_boot)
+    boot = (weights @ hits_by_group.T) / (weights @ size_by_group)[:, None]  # (boot, levels)
+    alpha = (1.0 - ci_level) / 2.0
+    return pd.DataFrame({
+        "expected": levels,
+        "observed": hits.mean(axis=1),
+        "lower": np.quantile(boot, alpha, axis=0),
+        "upper": np.quantile(boot, 1.0 - alpha, axis=0),
+    })
+
+
+def plot_calibration_curve(
+    idata: az.InferenceData,
+    n_points: int = 20,
+    plot_style: PlotStyle = DEFAULT_STYLE,
+    *,
+    ci_level: float = 0.95,
+    cutoff: str | pd.Timestamp | None = None,
+) -> tuple[Figure, Axes]:
+    """Plot a posterior predictive calibration curve.
+
+    Each point is the observed coverage of the central predictive interval at one expected
+    level, with its `ci_level` bootstrap interval over benchmarks (`calibration_coverage`).
+    The holdout's training cutoff is written in the corner: `cutoff`, or the one
+    `fit.temporal_holdout` stores in ``idata.predictions.attrs``.
+    """
+    cov = calibration_coverage(idata, n_points, ci_level=ci_level)
+    fr = plot_style.language == "fr"
+    if cutoff is None:
+        cutoff = idata.predictions.attrs.get("holdout_cutoff")
 
     fig, ax = plt.subplots(figsize=(4, 4))
 
-    ax.scatter(
-        confidence_levels,
-        observed_coverage,
+    ax.errorbar(
+        cov["expected"],
+        cov["observed"],
+        yerr=[cov["observed"] - cov["lower"], cov["upper"] - cov["observed"]],
+        fmt="o",
         color=plot_style.base_color,
-        linewidth=1.5,
+        ecolor=plot_style.base_color,
+        elinewidth=1.0,
+        capsize=2,
+        markersize=5,
         zorder=2,
+        label="Observée" if fr else "Empirical",
     )
     ax.plot(
         [0, 1],
@@ -336,14 +385,30 @@ def plot_calibration_curve(
         linestyle="--",
         linewidth=plot_style.linewidth,
         zorder=1,
+        label="Parfaite" if fr else "Perfect",
     )
-    ax.set_xlabel("Expected coverage", fontsize=plot_style.panel_labelsize)
+    if cutoff is not None:
+        ts = pd.Timestamp(cutoff)
+        months = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.",
+                  "oct.", "nov.", "déc."]
+        text = (f"Coupure : {months[ts.month - 1]} {ts.year}" if fr
+                else f"Train cutoff: {ts:%b %Y}")
+        ax.text(0.04, 0.96, text, transform=ax.transAxes, ha="left", va="top",
+                fontsize=10 * plot_style.scale, color=plot_style.base_color)
+    ax.set_xlabel("Couverture attendue" if fr else "Expected coverage",
+                  fontsize=plot_style.panel_labelsize)
     ax.set_xlim(0, 1)
-    ax.set_ylabel("Observed coverage", fontsize=plot_style.panel_labelsize)
+    ax.set_ylabel("Couverture observée" if fr else "Observed coverage",
+                  fontsize=plot_style.panel_labelsize)
     ax.set_ylim(0, 1)
     ax.tick_params(axis="both", labelsize=plot_style.tick_labelsize)
     ax.grid(True)
-    ax.legend(["Empirical", "Perfect"], loc="lower right", fontsize=10 * plot_style.scale)
+    # Labels on the artists: errorbar puts its container after the line in the legend order.
+    handles, labels = ax.get_legend_handles_labels()
+    order = [labels.index("Observée" if fr else "Empirical"),
+             labels.index("Parfaite" if fr else "Perfect")]
+    ax.legend([handles[i] for i in order], [labels[i] for i in order], loc="lower right",
+              fontsize=10 * plot_style.scale)
     return fig, ax
 
 

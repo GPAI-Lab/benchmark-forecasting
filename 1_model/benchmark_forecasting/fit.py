@@ -283,4 +283,7 @@ def temporal_holdout(
     # Kept so that downstream calibration checks can group observations by benchmark
     # instead of reconstructing the mapping from row order.
     idata.predictions["benchmark_label"] = (("obs",), test["benchmark"].astype(str).to_numpy())
+    # So that figures of this holdout can say which cutoff they test (plot_calibration_curve).
+    idata.predictions.attrs["holdout_cutoff"] = cutoff_date.strftime("%Y-%m-%d")
+    idata.predictions.attrs["min_train_points"] = int(min_train_points)
     return idata
