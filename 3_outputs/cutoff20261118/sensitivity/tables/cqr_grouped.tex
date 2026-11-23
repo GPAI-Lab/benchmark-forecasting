@@ -1,0 +1,20 @@
+\begin{table}[ht]
+\centering
+\small
+\caption{\revised{\textbf{Held-out accuracy and distribution-free calibration.} CRPS and RMSE are out-of-sample scores on the 2025 holdout (lower is better); bold marks the variants a paired comparison cannot separate from the best. $Q$ is the Conformalized Quantile Regression adjustment~\citep{romano_conformalized_2019} that would be needed for a finite-sample coverage guarantee. Bayesian coverage is the fraction of all held-out observations inside the nominal 80\% credible interval, and CQR cov.\ the coverage of the adjusted intervals. Calibration and test halves are formed by assigning whole benchmarks at random, so the quantity measured is whether intervals calibrated on some benchmarks cover on others; $Q$ and CQR cov.\ are medians over 100 random assignments.}}
+\label{tab:cqr_results}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model variant & CRPS & RMSE & $Q$ & Bayes.\ cov. & CQR cov. \\
+\midrule
+Harvey joint (skew) & \textbf{0.043} & \textbf{0.080} & $-0.000$ & 81.2\% & 81.1\% \\
+Harvey joint (normal) & 0.044 & \textbf{0.080} & $-0.012$ & 88.1\% & 81.2\% \\
+Harvey indep. (skew) & 0.054 & 0.101 & $+0.014$ & 70.2\% & 79.1\% \\
+Harvey indep. (normal) & 0.052 & 0.094 & $-0.014$ & 87.1\% & 80.7\% \\
+Logistic joint (skew) & 0.046 & 0.087 & $+0.007$ & 75.2\% & 80.4\% \\
+Logistic joint (normal) & 0.049 & 0.089 & $-0.002$ & 82.1\% & 81.5\% \\
+Logistic indep. (skew) & 0.056 & 0.105 & $+0.019$ & 65.8\% & 79.5\% \\
+Logistic indep. (normal) & 0.053 & 0.095 & $-0.009$ & 83.5\% & 80.8\% \\
+\bottomrule
+\end{tabular}
+\end{table}

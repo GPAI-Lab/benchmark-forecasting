@@ -1,0 +1,16 @@
+\begin{table}[ht]
+\centering
+\small
+\caption{\revised{\textbf{Retrodiction accuracy as a function of forecast horizon} for the main model (Harvey joint, skew-normal). Each row trains on frontier scores released before the cutoff and predicts every score observed between the cutoff and November 2026. Earlier cutoffs cover far fewer benchmarks because a benchmark needs at least 5 frontier observations before the cutoff; in 2023, only the commonsense and early question-answering sets and GSM8K qualified. Nominal coverage is 80\%; the last two columns count the held-out observations falling above the upper bound of the 80\% credible interval and those falling below its lower bound, so a large asymmetry over many observations means the model erred in one direction.}}
+\label{tab:retro_horizons}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Train cutoff & Horizon & Benchmarks & $n_{\text{train}}$ & $n_{\text{test}}$ & CRPS & RMSE & 80\% cov. & Above & Below \\
+\midrule
+2023-01 & 3.9 yr & 8 & 56 & 127 & 0.024 & 0.044 & 91.3\% & 5 & 6 \\
+2024-01 & 2.9 yr & 11 & 115 & 170 & 0.069 & 0.159 & 74.1\% & 40 & 4 \\
+2025-01 & 1.9 yr & 49 & 559 & 521 & 0.043 & 0.080 & 81.2\% & 63 & 35 \\
+2026-01 & 0.9 yr & 75 & 1117 & 395 & 0.056 & 0.119 & 68.1\% & 81 & 45 \\
+\bottomrule
+\end{tabular}
+\end{table}
