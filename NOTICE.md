@@ -2,7 +2,7 @@
 
 The `LICENSE` (CC-BY-4.0) covers what this project produces: the code, the analysis scripts, the fitted models and the figures and tables under `3_outputs/`.
 
-It does **not** cover the benchmark scores and human baselines those outputs are built from. `0_input/dated_scores_flat.csv` and `0_input/human_baselines.csv` are copies of the views of [`benchmark-data-pipeline`](https://github.com/General-Purpose-AI-Policy-Lab/benchmark-data-pipeline) (run and commit in `0_input/provenance.json`), which aggregates published results from the sources below. Each row keeps its origin in the `feed`, `source` and `source_url` columns. Anyone republishing these files, or an analysis built on them, must credit the sources and respect their terms.
+It does **not** cover the benchmark scores and human baselines those outputs are built from. `0_input/dated_scores_flat.csv` and `0_input/human_baselines.csv` are copies of the views of [`benchmark-data-pipeline`](https://github.com/GPAI-Lab/benchmark-data-pipeline) (run and commit in `0_input/provenance.json`), which aggregates published results from the sources below. Each row keeps its origin in the `feed`, `source` and `source_url` columns. Anyone republishing these files, or an analysis built on them, must credit the sources and respect their terms.
 
 ## Sources of the scores
 
@@ -25,4 +25,4 @@ Scale AI publishes the SEAL leaderboards without an open license. This repositor
 
 ## Attribution when citing
 
-> Benchmark scores aggregated from Epoch AI (CC-BY 4.0), Kaggle Open Benchmarks (Apache 2.0), RAND RR-A3797-1 (Dev et al. 2025), Scale AI SEAL and the Cybench leaderboard, via the General-Purpose AI Policy Lab `benchmark-data-pipeline`; forecasts by General-Purpose AI Policy Lab, `benchmark-forecasting` (CC-BY 4.0).
+> Benchmark scores aggregated from Epoch AI (CC-BY 4.0), Kaggle Open Benchmarks (Apache 2.0), RAND RR-A3797-1 (Dev et al. 2025), Scale AI SEAL and the Cybench leaderboard, via the General-Purpose AI Lab `benchmark-data-pipeline`; forecasts by General-Purpose AI Lab, `benchmark-forecasting` (CC-BY 4.0).

@@ -1,6 +1,6 @@
 # Benchmark saturation forecasting
 
-Bayesian sigmoidal growth models for the frontier of AI benchmark scores: when does each benchmark saturate, and how much of the current set is saturated by 2030. The scores, release dates, categories, lower bounds, known ceilings and human baselines all come from [`benchmark-data-pipeline`](https://github.com/General-Purpose-AI-Policy-Lab/benchmark-data-pipeline); this repository only fits, validates and draws.
+Bayesian sigmoidal growth models for the frontier of AI benchmark scores: when does each benchmark saturate, and how much of the current set is saturated by 2030. The scores, release dates, categories, lower bounds, known ceilings and human baselines all come from [`benchmark-data-pipeline`](https://github.com/GPAI-Lab/benchmark-data-pipeline); this repository only fits, validates and draws.
 
 ## Layout
 
