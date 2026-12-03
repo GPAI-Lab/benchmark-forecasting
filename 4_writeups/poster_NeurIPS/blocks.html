@@ -1,0 +1,202 @@
+<!-- Text of the poster, one block per section. build.py pastes a block wherever a layout says
+     "include: name". Every number comes from the camera-ready paper (data cutoff 1 Oct 2026). -->
+
+<!-- block: kicker -->
+<div class="kicker">NeurIPS 2026 · Position paper</div>
+
+<!-- block: title -->
+<h1 class="title">The Window for Preventive Action Before AI Saturates Most Cognitive Benchmarks is Closing</h1>
+
+<!-- block: authors -->
+<div class="authors"><b>Jérémy Andréoletti</b>, Antoine Maier, Laura Domenech, Tom David <span class="affil">General-Purpose AI Lab (GPAI Lab), France</span></div>
+
+<!-- block: takeaway -->
+<p class="takeaway">Nearly all of today’s cognitive benchmarks are on track to be saturated before 2030: <span class="hl">98%</span> of the 98 we track.</p>
+
+<!-- block: takeaway-sub -->
+<p class="takeaway-sub"><b>Saturation is not AGI.</b> It is evidence that expert-level performance on measurable cognitive tasks is coming sooner than commonly assumed.</p>
+
+<!-- block: hero-caption -->
+<figcaption><b>Curve:</b> posterior median and 80% credible interval. At the late end of their own 80% intervals, 93 of the 98 benchmarks still saturate before 2030.</figcaption>
+
+<!-- block: position -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>Our position</div>
+  <h2>By default, AI saturates most existing cognitive benchmarks by 2030</h2>
+  <p class="small">Three chained claims, resting on evidence of decreasing strength</p>
+  <div class="claims">
+    <div class="claim"><div class="tag">C1</div><p><b>Saturation.</b> Frontier models reach 95% of the score range on nearly all 98 benchmarks before 2030.<span class="ev"><i>●●●</i> our forecasts, tested on this poster</span></p></div>
+    <div class="claim"><div class="tag">C2</div><p><b>Human-expert parity.</b> Saturation means matching or exceeding domain experts on the measured tasks.<span class="ev"><i>●●○</i> 42 benchmarks with human baselines, 21 from domain experts</span></p></div>
+    <div class="claim"><div class="tag">C3</div><p><b>A short window.</b> Reaching that level without reliable means of control leaves little time before impacts become hard to reverse.<span class="ev"><i>●○○</i> an argument from the capabilities involved</span></p></div>
+  </div>
+</section>
+
+<!-- block: method -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>How we forecast</div>
+  <h2>One hierarchical Bayesian model for 98 S-curves</h2>
+  <div class="eq">
+    <img src="figures/eq_curve.svg" alt="Harvey curve">
+    <img src="figures/eq_likelihood.svg" alt="Skew-normal likelihood">
+  </div>
+  <div class="steps">
+    <p><b>Asymmetric growth.</b> A Harvey curve lets take-off and final approach differ: shape α ≈ 3.4, against 2 for a logistic.</p>
+    <p><b>Partial pooling.</b> Growth rates, ceilings L<sub>i</sub>, shapes and noise share hyperpriors: data-rich benchmarks inform young ones.</p>
+    <p><b>Skewed likelihood.</b> Top-3 frontier scores fall mostly below the latent frontier (elicitation gap).</p>
+  </div>
+</section>
+
+<!-- block: asymmetry -->
+<figure>
+  <img src="figures/paper_asymmetry.svg" alt="Harvey curves against the logistic">
+  <figcaption>The 98 fitted Harvey curves, standardized (thick: median), against the symmetric logistic.</figcaption>
+</figure>
+
+<!-- block: security -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>Security-critical capabilities</div>
+  <h2>Where the benchmark task is the real task, saturation comes before 2028</h2>
+  <div class="pair">
+    <figure><h3>Cybersecurity <span>· all 13 by mid-2027</span></h3><img src="figures/paper_cyber.svg" alt="Cybersecurity trajectories"></figure>
+    <figure><h3>Autonomous software engineering &amp; AI R&amp;D <span>· all 14 by end of 2027</span></h3><img src="figures/paper_swe.svg" alt="Autonomous SWE trajectories"></figure>
+  </div>
+  <figcaption>Points: frontier scores at release. Lines: posterior mean and 80% credible band, dashed beyond the data. ★ human baselines. Biology also saturates by end of 2027, chemistry already has: models exceed domain experts on 6 of their 11 benchmarks with an expert baseline.</figcaption>
+</section>
+
+<!-- block: robustness -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>Sensitivity</div>
+  <h2>The finding survives every modelling choice we varied</h2>
+  <figure><img src="figures/robustness.svg" alt="Share saturated by 2030 across variants and thresholds"></figure>
+  <p><b>At least 82% saturated by 2030 in all 24 cases.</b> Each choice moves saturation dates by about 2.5 months; loosening the prior on the ceiling changes nothing (98.0%).</p>
+</section>
+
+<!-- block: holdout -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>Temporal holdout</div>
+  <h2>When the model missed, it was mostly by forecasting too slowly</h2>
+  <figure><img src="figures/holdout.svg" alt="Held-out scores against the 80% interval"></figure>
+  <p>Trained on scores before 2025, it predicts the 417 released since with CRPS 0.055: <b>100 misses above its 80% interval, 3 below.</b> Intervals are too narrow at multi-year horizons.</p>
+</section>
+
+<!-- block: objections -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>Alternative views</div>
+  <h2>Four objections, and our answers</h2>
+  <div class="qa">
+    <p><b>“Benchmarks can be gamed.”</b>Same pattern across independently maintained benchmarks, including never-released sets, with or without pooling.</p>
+    <p><b>“Progress may plateau.”</b>Possible. Yet predicted slowdowns keep failing to materialize, and scaling looks on track to the end of the decade.</p>
+    <p><b>“Benchmarks are not general intelligence.”</b>Agreed: we claim measurable cognitive tasks, not AGI. But such breadth is hard to explain by narrow optimization.</p>
+    <p><b>“Saturation is not real-world impact.”</b>Necessary, not sufficient. But cyber and AI R&amp;D need no embodiment, and AI companies and attackers face the least friction.</p>
+  </div>
+</section>
+
+<!-- block: change-mind -->
+<div>
+  <h3>What would change our mind</h3>
+  <ul class="tight">
+    <li>Progress stalling for 1 year on several hard benchmarks</li>
+    <li>Evidence of fundamental limits to automating expert-level AI R&amp;D</li>
+    <li>Scores diverging from real-world tasks, e.g. the Remote Labor Index stuck near today’s 21%</li>
+  </ul>
+</div>
+
+<!-- block: implication-coordination -->
+<div>
+  <h3>International coordination</h3>
+  <p>This trajectory results from investment, compute and research choices; it is not inevitable. Build <b>monitoring, verification and evaluation capacity</b> now, and open multilateral talks early: options narrow with time.</p>
+</div>
+
+<!-- block: implication-safety -->
+<div>
+  <h3>AI safety research</h3>
+  <p>No single agenda is on track. Fund a <b>portfolio</b>: work that pays off within 3–5 years, architectures that do not rely on aligning today’s models, and defensive over capability research.</p>
+</div>
+
+<!-- block: implication-benchmarks -->
+<div>
+  <h3>Benchmarking practice</h3>
+  <p>Tie scores to <b>real-world impact</b>, and build realistic benchmarks of <b>AI R&amp;D automation</b>: they are the early warning of acceleration.</p>
+</div>
+
+<!-- block: qr-paper -->
+<div class="qr"><div class="tile"><img src="figures/qr_paper.svg" alt="QR code to the paper"></div><span>Paper</span></div>
+
+<!-- block: qr-code -->
+<div class="qr"><div class="tile"><img src="figures/qr_code.svg" alt="QR code to the repository"></div><span>Code &amp; data</span></div>
+
+<!-- block: credits -->
+<div class="credits"><b>Data:</b> Epoch AI Benchmarking Hub (with UK AI Security Institute results), Scale AI SEAL, RAND, Kaggle Open Benchmarks, Cybench. <b>Model:</b> PyMC and nutpie; all 16 fits run in about an hour on a laptop. <b>Funding:</b> DGRIS, French Ministry of the Armed Forces and Veterans, 2026 grant programme for strategic research. <b>Contact:</b> jeremy.andreoletti@gmail.com · github.com/GPAI-Lab/benchmark-forecasting</div>
+
+<!-- Blocks of the leaner layouts -->
+
+<!-- block: big-number -->
+<div class="big">
+  <div class="n98">98%</div>
+  <p class="says">of today’s cognitive benchmarks are on track to be saturated before 2030</p>
+  <p class="ci">80% credible interval 96–99% · 98 benchmarks in 12 capability categories</p>
+  <p class="also"><b>Earlier still where it matters for security:</b> cyber, AI R&amp;D, biology and chemistry benchmarks all saturate before 2028.</p>
+</div>
+
+<!-- block: position-compact -->
+<div class="sec">
+  <div class="kicker">Our position · three chained claims</div>
+  <div class="claims">
+    <div class="claim"><div class="tag">C1</div><p><b>Saturation.</b> Frontier models reach 95% of the score range on nearly all 98 benchmarks before 2030.<span class="ev"><i>●●●</i> our forecasts, tested on this poster</span></p></div>
+    <div class="claim"><div class="tag">C2</div><p><b>Human-expert parity.</b> Saturation means matching or exceeding domain experts on the measured tasks.<span class="ev"><i>●●○</i> 42 benchmarks with human baselines</span></p></div>
+    <div class="claim"><div class="tag">C3</div><p><b>A short window.</b> Without reliable means of control, little time is left before impacts become hard to reverse.<span class="ev"><i>●○○</i> an argument from the capabilities involved</span></p></div>
+  </div>
+</div>
+
+<!-- block: not-agi -->
+<p class="note"><b>Saturation is not AGI.</b> It is evidence that expert-level performance on measurable cognitive tasks is coming sooner than commonly assumed.</p>
+
+<!-- block: evidence-head -->
+<div class="lead">
+  <div class="kicker"><span class="n"></span>The evidence</div>
+  <h2 class="takeaway">Half of the benchmarks are already saturated; 86% will be by 2028</h2>
+</div>
+
+<!-- block: method-compact -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>How we forecast</div>
+  <h2>One hierarchical Bayesian model for 98 S-curves</h2>
+  <div class="eq">
+    <img src="figures/eq_curve.svg" alt="Harvey curve">
+    <img src="figures/eq_likelihood.svg" alt="Skew-normal likelihood">
+  </div>
+  <div class="steps">
+    <p><b>Asymmetric growth:</b> Harvey curves, not logistics.</p>
+    <p><b>Partial pooling</b> of rates, ceilings, shapes and noise.</p>
+    <p><b>Skewed likelihood:</b> scores sit below the latent frontier.</p>
+  </div>
+</section>
+
+<!-- block: definitions -->
+<div class="box">
+  <h3>What we count</h3>
+  <p><b>Saturated:</b> the forecast curve reaches 95% of the range between random chance ℓ<sub>i</sub> and the estimated ceiling L<sub>i</sub>.</p>
+  <p><b>Frontier:</b> scores among the three best at their release, one per model family and day.</p>
+</div>
+
+<!-- block: holdup -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>Does it hold up?</div>
+  <h2>Every variant agrees; on held-out data the model was too slow</h2>
+  <figure><img src="figures/robustness.svg" alt="Share saturated by 2030 across variants and thresholds"></figure>
+  <p><b>At least 82% saturated by 2030 in all 24 cases</b> (8 model variants, 3 thresholds).</p>
+  <figure><img src="figures/holdout.svg" alt="Held-out scores against the 80% interval"></figure>
+  <p>Trained before 2025: <b>100 misses above the 80% interval, 3 below</b>, on 417 later scores.</p>
+</section>
+
+<!-- block: objections-compact -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>Alternative views</div>
+  <h2>Four objections, and our answers</h2>
+  <div class="qa">
+    <p><b>“Benchmarks can be gamed.”</b>Same pattern on independently maintained and never-released sets.</p>
+    <p><b>“Progress may plateau.”</b>Possible, yet predicted slowdowns keep failing to materialize.</p>
+    <p><b>“This is not general intelligence.”</b>Agreed: we claim measurable cognitive tasks, not AGI.</p>
+    <p><b>“Saturation is not real-world impact.”</b>Cyber and AI R&amp;D need no embodiment.</p>
+  </div>
+</section>

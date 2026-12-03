@@ -1,0 +1,125 @@
+<!doctype html>
+<!-- Layout B, "billboard": the claim in a navy panel that reads from across the hall, the main
+     figure at full size beside it, and only what a visitor asks next: how, does it hold up,
+     objections, what follows. Fewer words and larger type than layout A. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Poster B — The Window for Preventive Action</title>
+<link rel="stylesheet" href="poster.css">
+<style>
+  :root { --fs-body: 29pt; --fs-h2: 36pt; }
+  .poster { display: grid; grid-template-columns: 424mm 1fr; grid-template-rows: 1fr 106mm; }
+
+  aside { grid-row: 1 / 3; padding: 26mm 30mm 24mm 30mm; display: flex; flex-direction: column;
+          justify-content: space-between; }
+  aside > * { flex: none; }
+  aside .title { color: #fff; font-size: 73pt; line-height: 1.07; margin: 5mm 0 7mm; }
+  aside .authors { color: #fff; font-size: 30pt; line-height: 1.25; }
+  aside .authors b { color: #fff; }
+  aside .authors .affil { color: #b9c6d8; display: block; }
+  .big { border-top: 0.7mm solid #2d476d; padding-top: 4mm; }
+  .big .n98 { font-family: var(--head); font-weight: 800; font-size: 492pt; line-height: 0.9;
+              letter-spacing: -0.035em; color: var(--gold); margin-left: -5mm; }
+  .big .says { font-family: var(--head); font-weight: 700; font-size: 57pt; line-height: 1.1;
+               color: #fff; margin-top: 2mm; text-wrap: balance; }
+  .big .ci { font-size: 25pt; color: #b9c6d8; margin-top: 4mm; }
+  .big .also { font-size: 32pt; line-height: 1.24; color: #e9eef6; margin-top: 7mm; }
+  .big .also b { color: var(--gold); }
+  aside .sec > * + * { margin-top: 4.5mm; }
+  aside .claims { gap: 5mm; }
+  aside .kicker { font-size: 23pt; }
+  aside .claim p { font-size: 33pt; line-height: 1.24; color: #e9eef6; }
+  aside .claim .tag { background: #213d66; color: #fff; }
+  aside .claim:first-child .tag { background: var(--gold); color: var(--navy); }
+  aside .claim .ev { color: #b9c6d8; font-size: 25pt; }
+  aside .claim .ev i { color: var(--gold); }
+  aside .note { font-size: 31pt; color: #e9eef6; }
+  aside .foot { display: flex; align-items: flex-end; justify-content: space-between; }
+  aside .foot .qrs { display: flex; gap: 9mm; }
+  aside .qr .tile { width: 78mm; }
+  aside .qr span { color: #fff; }
+  aside .logo { width: 98mm; }
+
+  main { padding: 20mm 28mm 14mm 26mm; display: flex; flex-direction: column;
+         justify-content: space-between; min-height: 0; }
+  main > * { flex: none; }
+  main .lead > * + * { margin-top: 2.6mm; }
+  main > figure { margin-top: 3mm; }
+  main .takeaway { font-size: 53pt; }
+  main .cards .sec > * + * { margin-top: 3.6mm; }
+  main .cards .qa p { font-size: 27.5pt; }
+  main .cards { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 18mm;
+                align-items: stretch; }
+  /* The three cards end on one line: the box closing a card is pushed to its bottom edge. */
+  main .card { display: flex; flex-direction: column; gap: 5mm; min-height: 0; }
+  main .card > * { flex: none; }
+  main .card > .box { margin-top: auto; }
+  main .qa { gap: 3mm; }
+
+  footer { padding: 9mm 28mm 6mm 26mm; display: grid; grid-template-rows: 1fr auto; row-gap: 3mm;
+           border-left: 0.7mm solid #2d476d; }
+  footer .cols { grid-template-columns: 1.12fr 1.12fr 1fr; column-gap: 18mm; align-items: start; }
+  footer .cols h3 { font-size: 27pt; }
+  footer .cols p { font-size: 26.5pt; line-height: 1.24; }
+  footer .credits { color: #b9c6d8; font-size: 17.5pt; border-top: 0.4mm solid #2d476d;
+                    padding-top: 3mm; }
+  footer .credits b { color: #e9eef6; }
+</style>
+</head>
+<body>
+<div class="poster">
+
+  <aside class="band" data-fit>
+    <div>
+      <!-- include: kicker -->
+      <!-- include: title -->
+      <!-- include: authors -->
+    </div>
+    <!-- include: big-number -->
+    <!-- include: position-compact -->
+    <!-- include: not-agi -->
+    <div class="foot">
+      <div class="qrs">
+        <!-- include: qr-paper -->
+        <!-- include: qr-code -->
+      </div>
+      <img class="logo" src="figures/logo_gpai_lab_white.svg" alt="GPAI Lab">
+    </div>
+  </aside>
+
+  <main data-fit>
+    <!-- include: evidence-head -->
+    <figure>
+      <img src="figures/hero_wide.svg" alt="Share of benchmarks saturated over time, and saturation dates by category">
+      <!-- include: hero-caption -->
+    </figure>
+    <div class="cards">
+      <div class="card">
+        <!-- include: method -->
+        <!-- include: definitions -->
+      </div>
+      <div class="card">
+        <!-- include: holdup -->
+      </div>
+      <div class="card">
+        <!-- include: objections -->
+        <div class="box">
+          <!-- include: change-mind -->
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="band" data-fit>
+    <div class="cols">
+      <!-- include: implication-coordination -->
+      <!-- include: implication-safety -->
+      <!-- include: implication-benchmarks -->
+    </div>
+    <!-- include: credits -->
+  </footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,124 @@
+<!-- Text of poster A2, one block per section. Every number comes from the data of 2 Dec 2026
+     (103 benchmarks) under the main model with its shared accelerating clock;
+     `make_figures_A2.py numbers` prints them. -->
+
+<!-- block: kicker -->
+<div class="kicker">NeurIPS 2026</div>
+
+<!-- block: title -->
+<h1 class="title">Position: The Window for Preventive Action Before AI Saturates Most Cognitive Benchmarks is Closing</h1>
+
+<!-- block: authors -->
+<div class="authors"><b>Jérémy Andréoletti</b>, Antoine Maier, Laura Domenech, Tom David <span class="affil">General-Purpose AI Lab (GPAI Lab), France</span></div>
+
+<!-- block: position -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>Our position</div>
+  <h2>By default, AI saturates most cognitive benchmarks by 2030</h2>
+  <div class="claims">
+    <div class="claim"><div class="tag">C1</div><p><b>Saturation.</b> Frontier models reach 95% of the score range on nearly all the benchmarks we track before 2030.</p></div>
+    <div class="claim"><div class="tag">C2</div><p><b>Human-expert parity.</b> Saturation implies matching or exceeding domain experts on the measured tasks.</p></div>
+    <div class="claim"><div class="tag">C3</div><p><b>A short window.</b> No known method keeps such systems reliably under human control, leaving limited time before consequences become hard to reverse.</p></div>
+  </div>
+</section>
+
+<!-- block: method -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>How we forecast</div>
+  <h2>A joint hierarchical Bayesian model of 103 benchmark trajectories</h2>
+  <div class="eq">
+    <img src="figures/A2/eq_curve.svg" alt="Harvey curve on the shared clock">
+    <img src="figures/A2/eq_clock.svg" alt="Shared clock and skew-normal likelihood">
+  </div>
+  <div class="steps">
+    <p><b>Asymmetric growth:</b> Harvey curves, with a shape α ≈ 2.9 on average (a logistic has α = 2).</p>
+    <p><b>Shared accelerating clock</b> g(t), estimated 28% faster each year.</p>
+    <p><b>Partial pooling</b> of growth rates, asymptotes, shapes, noise and skew across benchmarks.</p>
+    <p><b>Skew-normal likelihood:</b> top-3 scores fall mostly below the latent frontier (elicitation gap).</p>
+  </div>
+</section>
+
+<!-- block: validation -->
+<section class="sec">
+  <div class="kicker"><span class="n"></span>Validation</div>
+  <h2>Best cross‑validated fit and lowest held‑out error of the variants</h2>
+  <figure><img src="figures/A2/validation.svg" alt="Cross-validated fit (LOO-ELPD) and held-out RMSE of the model variants; held-out scores against the 80% interval"></figure>
+  <p><b>Each of our choices improves the cross-validated fit:</b> Harvey over logistic, joint over independent, skew-normal over normal, and the shared clock over calendar time.</p>
+  <p><b>Trained on scores before 2025</b>, our model predicts the 535 released since with an RMSE of 7.9 points (9.4 without the clock).</p>
+</section>
+
+<!-- block: finding -->
+<div class="lead">
+  <div class="kicker"><span class="n"></span>Main finding</div>
+  <p class="takeaway"><span class="hl">All 103</span> cognitive benchmarks we track are on track to be saturated before 2030</p>
+  <p class="takeaway-sub">Saturation is evidence that expert-level performance on measurable cognitive tasks is coming sooner than commonly assumed.</p>
+</div>
+
+<!-- block: gallery-head -->
+
+
+<!-- block: gallery-row-1 -->
+<div class="panels">
+  <figure><h3>Autonomous SWE &amp; AI R&amp;D <span>· all 14 by Oct 2027</span></h3><img src="figures/A2/panel_swe.svg" alt="Autonomous software engineering and AI R&amp;D trajectories"></figure>
+  <figure><h3>Agentic computer use <span>· 7 of 8 by end of 2027</span></h3><img src="figures/A2/panel_agentic.svg" alt="Agentic computer use trajectories"></figure>
+  <figure><h3>Cybersecurity <span>· all 17 by Mar 2027</span></h3><img src="figures/A2/panel_cyber.svg" alt="Cybersecurity trajectories"></figure>
+  <figure><h3>Core AGI progress <span>· all 5 by Jul 2027</span></h3><img src="figures/A2/panel_agi.svg" alt="Core AGI progress trajectories"></figure>
+</div>
+
+<!-- block: gallery-row-2 -->
+<div class="panels">
+  <figure><h3>Biology <span>· all 11 by May 2027</span></h3><img src="figures/A2/panel_biology.svg" alt="Biology trajectories"></figure>
+  <figure><h3>Mathematics <span>· all 8 by Oct 2027</span></h3><img src="figures/A2/panel_math.svg" alt="Mathematics trajectories"></figure>
+  <figure><h3>General reasoning <span>· 8 of 9 by Jan 2028</span></h3><img src="figures/A2/panel_reasoning.svg" alt="General reasoning trajectories"></figure>
+  <figure><h3>Domain-specific questions <span>· all 8 by May 2028</span></h3><img src="figures/A2/panel_domain.svg" alt="Domain-specific question trajectories"></figure>
+</div>
+
+<!-- block: gallery-caption -->
+<figcaption><b>Points:</b> top-3 frontier scores at release. <b>Lines:</b> posterior mean and 80% credible band. <b>Gold line:</b> data cutoff. <b>★</b> human baselines, branches giving the group: 3 average human, 4 skilled generalist, 5 domain expert, 6 top performer. Chemistry, trivia, language and multimodal (not shown) all saturate by the end of 2027.</figcaption>
+
+<!-- block: objections -->
+<div class="kicker"><span class="n"></span>Alternative views</div>
+<h2>Four objections and our responses</h2>
+<div class="qa4">
+  <p><b>“Scores may be contaminated or gamed.”</b>The same pattern appears across 103 benchmarks, many independently maintained. Some were never publicly released (UK AISI CTF suites and cyber ranges), others are built to resist gaming (ARC-AGI, Remote Labor Index).</p>
+  <p><b>“Scaling may hit diminishing returns.”</b>Possible, and our projections are uncertain. However, predicted slowdowns have repeatedly failed to materialize, new scaling paradigms (reasoning models, inference-time compute) keep unlocking progress, and AI R&amp;D automation could fill the gaps.</p>
+  <p><b>“Scores do not measure general intelligence.”</b>Scores are indeed an imperfect proxy for general intelligence. However, many recent benchmarks target flexible reasoning or under-specified real-world tasks, and the breadth of saturation is increasingly hard to explain by narrow optimization alone.</p>
+  <p><b>“Saturation does not entail real-world impact.”</b>Saturation is necessary but not sufficient for a loss-of-control scenario. However, benchmarks designed to resist it (FrontierMath, HLE Diamond, ARC-AGI) are saturated or projected to be before 2028, and AI R&amp;D automation and cyber need no embodiment.</p>
+</div>
+
+<!-- block: change-mind -->
+<div>
+  <h3>What would change our mind</h3>
+  <ul class="tight">
+    <li>Progress stalling for 1 year on several hard benchmarks</li>
+    <li>Evidence of fundamental limits to automating expert-level AI R&amp;D</li>
+    <li>No noticeable effect on U.S. growth by 2030</li>
+  </ul>
+</div>
+
+<!-- block: implication-coordination -->
+<div>
+  <h3>International coordination</h3>
+  <p>The earlier monitoring and verification capacity is built and multilateral talks begin, the more options remain viable. The trajectory results from investment, compute and research choices, so it is not inevitable.</p>
+</div>
+
+<!-- block: implication-safety -->
+<div>
+  <h3>AI safety research</h3>
+  <p>If this trajectory holds, research with payoffs beyond 3–5 years may not be available in time. We know of no agenda confidently on track to make general-purpose AI systems controllable.</p>
+</div>
+
+<!-- block: implication-benchmarks -->
+<div>
+  <h3>Benchmarking practice</h3>
+  <p>The link between scores and real-world impact remains understudied. More realistic AI R&amp;D benchmarks could provide early warning of AI research automation.</p>
+</div>
+
+<!-- block: qr-paper -->
+<div class="qr"><div class="tile"><img src="figures/qr_paper.svg" alt="QR code to the paper"></div><span>Paper</span></div>
+
+<!-- block: qr-code -->
+<div class="qr"><div class="tile"><img src="figures/qr_code.svg" alt="QR code to the repository"></div><span>Code &amp; data</span></div>
+
+<!-- block: credits -->
+<div class="credits"><b>Data</b> to 2 Dec 2026 (the paper stops on 1 Oct, in calendar time: 98% by 2030): Epoch AI Benchmarking Hub, Scale AI SEAL, RAND, Kaggle Open Benchmarks, Cybench. <b>Funding:</b> DGRIS, French Ministry of the Armed Forces and Veterans. <b>Contact:</b> jeremy.andreoletti@gmail.com · github.com/GPAI-Lab/benchmark-forecasting</div>

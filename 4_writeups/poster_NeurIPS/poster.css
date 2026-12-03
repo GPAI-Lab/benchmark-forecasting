@@ -1,0 +1,197 @@
+/* NeurIPS 2026 poster, 140 x 90 cm landscape. Shared tokens, type scale and components;
+   each layout_*.html only adds its own grid. Lengths are millimetres on paper and font sizes
+   real points, so what is written here is what gets printed. */
+
+@page { size: 1400mm 900mm; margin: 0; }
+
+:root {
+  --navy: #0e294c;
+  --navy-deep: #091d38;
+  --gold: #d4af37;
+  --gold-dark: #9a7a16;
+  --ink: #14263f;
+  --muted: #5b6876;
+  --paper: #faf8f3;
+  --tint: #eef2f7;
+  --rule: #cfd6df;
+
+  --head: "Montserrat", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  --body: "Helvetica Neue", Arial, sans-serif;
+
+  /* Type scale (points). Body is read from about 1.5 m, headings from 3 m, title from 5 m. */
+  --fs-title: 92pt;
+  --fs-takeaway: 56pt;
+  --fs-h2: 39pt;
+  --fs-body: 30.5pt;
+  --fs-small: 25pt;
+  --fs-kicker: 21pt;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  width: 1400mm;
+  height: 900mm;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: var(--fs-body);
+  line-height: 1.27;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+}
+.poster { width: 1400mm; height: 900mm; overflow: hidden; position: relative;
+          counter-reset: sec; }
+
+p { margin: 0; text-wrap: pretty; }
+sub { font-size: 0.68em; line-height: 0; }
+p + p { margin-top: 3.2mm; }
+b, strong { font-weight: 700; color: var(--navy); }
+img { display: block; width: 100%; height: auto; }
+.num { font-family: var(--head); font-weight: 700; font-feature-settings: "tnum"; }
+
+/* --- Title block ----------------------------------------------------------------------- */
+.kicker {
+  display: flex; align-items: center; gap: 3.2mm;
+  font-family: var(--head);
+  font-weight: 700;
+  font-size: var(--fs-kicker);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-dark);
+}
+.title {
+  font-family: var(--head);
+  font-weight: 800;
+  font-size: var(--fs-title);
+  line-height: 1.07;
+  letter-spacing: -0.012em;
+  color: var(--navy);
+  margin: 0;
+  text-wrap: balance;
+}
+.authors { font-size: 33pt; line-height: 1.2; }
+.authors b { font-weight: 700; }
+.authors .affil { color: var(--muted); }
+
+/* --- Sections -------------------------------------------------------------------------- */
+.sec { display: flex; flex-direction: column; min-height: 0; }
+.sec > * + * { margin-top: 4.2mm; }
+.kicker .n {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 10.5mm; height: 10.5mm; border-radius: 50%;
+  background: var(--navy); color: #fff;
+  font-size: 20pt; letter-spacing: 0; flex: none;
+  counter-increment: sec;
+}
+.kicker .n::before { content: counter(sec); }
+h2 {
+  font-family: var(--head);
+  font-weight: 700;
+  font-size: var(--fs-h2);
+  line-height: 1.13;
+  letter-spacing: -0.008em;
+  color: var(--navy);
+  margin: 0;
+  text-wrap: balance;
+}
+.sec > .kicker + h2 { margin-top: 2.2mm; }
+.small { font-size: var(--fs-small); line-height: 1.26; color: var(--muted); }
+.small b { color: var(--ink); }
+hr.rule { border: 0; border-top: 0.6mm solid var(--rule); margin: 0; width: 100%; }
+
+/* Takeaway sentence above the main figure */
+.takeaway {
+  font-family: var(--head);
+  font-weight: 700;
+  font-size: var(--fs-takeaway);
+  line-height: 1.1;
+  letter-spacing: -0.012em;
+  color: var(--navy);
+  margin: 0;
+  text-wrap: balance;
+}
+.takeaway .hl { color: var(--gold-dark); }
+.takeaway-sub { font-size: 29pt; line-height: 1.24; color: var(--muted); }
+.takeaway-sub b { color: var(--navy); }
+
+/* --- Position: three chained claims ---------------------------------------------------- */
+.claims { display: flex; flex-direction: column; gap: 3.4mm; }
+.claim { display: grid; grid-template-columns: 17mm 1fr; column-gap: 4mm; align-items: start; }
+.claim .tag {
+  font-family: var(--head); font-weight: 800; font-size: 25pt; line-height: 1;
+  color: var(--navy); background: var(--tint); border-radius: 2mm;
+  height: 12.5mm; display: flex; align-items: center; justify-content: center; margin-top: 0.8mm;
+}
+.claim:first-child .tag { background: var(--navy); color: #fff; }
+.claim p { font-size: var(--fs-body); }
+.claim .ev { display: block; font-size: 23.5pt; color: var(--muted); margin-top: 0.8mm; }
+.claim .ev i { font-style: normal; letter-spacing: 0.1em; color: var(--gold-dark); }
+.note {
+  border-left: 1.6mm solid var(--gold);
+  padding: 0.6mm 0 0.6mm 5mm;
+  font-size: 27pt; line-height: 1.24;
+}
+
+/* --- Method ---------------------------------------------------------------------------- */
+.eq { display: flex; flex-direction: column; gap: 4.5mm; align-items: flex-start;
+      background: #fff; border: 0.5mm solid var(--rule); border-radius: 2.5mm;
+      padding: 6mm 7mm; }
+.eq img:first-child { width: 100%; }
+.eq img:last-child { width: 78%; }
+.steps { display: flex; flex-direction: column; gap: 3mm; counter-reset: step; }
+.steps p { position: relative; padding-left: 11mm; }
+.steps p::before {
+  counter-increment: step; content: counter(step);
+  position: absolute; left: 0; top: 0.3mm;
+  font-family: var(--head); font-weight: 800; font-size: 27pt; color: var(--gold-dark);
+}
+
+/* --- Figures --------------------------------------------------------------------------- */
+figure { margin: 0; }
+figcaption { font-size: 23pt; line-height: 1.25; color: var(--muted); margin-top: 2.2mm; }
+figcaption b { color: var(--ink); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12mm; }
+.pair h3 {
+  font-family: var(--head); font-weight: 700; font-size: 26pt; line-height: 1.15;
+  color: var(--navy); margin: 0 0 1.5mm 0;
+}
+.pair h3 span { font-family: var(--body); font-weight: 400; color: var(--muted); font-size: 23pt; }
+
+/* --- Objections ------------------------------------------------------------------------ */
+.qa { display: flex; flex-direction: column; gap: 3.6mm; }
+.qa p { font-size: 28pt; line-height: 1.24; }
+.qa p b { display: block; font-family: var(--head); font-weight: 700; font-size: 26pt; }
+
+/* --- Tinted box closing a column -------------------------------------------------------- */
+.box { background: var(--tint); border-radius: 2.5mm; padding: 5mm 6.5mm 5.5mm; }
+.box h3 { font-family: var(--head); font-weight: 700; font-size: 26pt; line-height: 1.15;
+          color: var(--navy); margin: 0 0 2mm 0; }
+.box p { font-size: 26.5pt; line-height: 1.25; }
+.box p + p { margin-top: 2mm; }
+
+/* --- Closing band and footer ----------------------------------------------------------- */
+.band { background: var(--navy); color: #e9eef6; }
+.band b, .band strong { color: #fff; }
+.band .kicker { color: var(--gold); }
+.band h2 { color: #fff; }
+.band .small { color: #b9c6d8; }
+.cols { display: grid; column-gap: 16mm; }
+.cols h3 {
+  font-family: var(--head); font-weight: 700; font-size: 27pt; line-height: 1.15;
+  color: var(--gold); margin: 0 0 1.8mm 0;
+}
+.cols p { font-size: 26.5pt; line-height: 1.25; }
+ul.tight { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column;
+           gap: 2mm; }
+ul.tight li { position: relative; padding-left: 7mm; font-size: 26.5pt; line-height: 1.25; }
+ul.tight li::before { content: ""; position: absolute; left: 0; top: 4.3mm; width: 3.2mm;
+                      height: 3.2mm; border-radius: 50%; background: var(--gold); }
+
+.qr { display: flex; flex-direction: column; align-items: center; gap: 2.2mm; }
+.qr .tile { background: #fff; padding: 4.5mm; border-radius: 2.5mm; }
+.qr .tile img { width: 100%; }
+.qr span { font-family: var(--head); font-weight: 700; font-size: 20pt; letter-spacing: 0.04em;
+           text-align: center; line-height: 1.15; }
+.credits { font-size: 19.5pt; line-height: 1.3; }
