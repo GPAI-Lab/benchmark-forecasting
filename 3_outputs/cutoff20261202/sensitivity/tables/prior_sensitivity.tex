@@ -1,0 +1,16 @@
+\begin{table}[ht]
+\centering
+\footnotesize
+\caption{\revised{\textbf{Sensitivity to the prior on the upper asymptote.} $L_{\min}$ is the hard floor of the asymptote and sd, on the scale of the asymptote, is both the standard deviation of the hyperprior on its population mean and the scale of the half-normal prior on its spread. Relaxing the prior leaves the projected proportion saturated by 2030 unchanged. The last column reports the minimum effective sample size and the number of divergent transitions; the variant that samples least well is Low floor + weaker prior (sd 0.10).}}
+\label{tab:prior_sensitivity}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Prior on $L$ & Sat.\ by 2030 & 80\% CI & Median $L$ & $L$ 10--90\% & ESS / div. \\
+\midrule
+Main ($L_{\min}{=}0.75$, sd 0.02) & 100.0\% & [99.0, 100.0] & 0.957 & [0.937, 1.000] & 913 / 10 \\
+Low floor ($L_{\min}{=}0.50$) & 100.0\% & [99.0, 100.0] & 0.962 & [0.936, 1.000] & 1030 / 5 \\
+Weak prior (sd 0.05) & 100.0\% & [99.0, 100.0] & 0.955 & [0.929, 1.000] & 937 / 6 \\
+Low floor + weaker prior (sd 0.10) & 100.0\% & [99.0, 100.0] & 0.956 & [0.929, 1.000] & 767 / 10 \\
+\bottomrule
+\end{tabular}
+\end{table}
