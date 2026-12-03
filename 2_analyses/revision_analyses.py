@@ -579,7 +579,8 @@ if "retro" in STAGES:
         print(f"\n=== Retrodiction cutoff {cutoff} — {n_bench_kept} benchmarks kept ===")
         idata_retro = bf.temporal_holdout(
             raw, cutoff_date=c, cfg=ALL_MODEL_CONFIGS[MAIN_MODEL],
-            samp=holdout_sampling_for(ALL_MODEL_CONFIGS[MAIN_MODEL]), min_train_points=MIN_TRAIN_POINTS, fits_dir=FITS_DIR,
+            samp=holdout_sampling_for(ALL_MODEL_CONFIGS[MAIN_MODEL], cutoff),
+            min_train_points=MIN_TRAIN_POINTS, fits_dir=FITS_DIR,
         )
 
         y_pred = idata_retro.predictions.stack(sample=("chain", "draw"))["y"].to_numpy()

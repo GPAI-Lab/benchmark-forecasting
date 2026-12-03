@@ -53,6 +53,7 @@ from benchmark_forecasting.config import (  # noqa: E402
     MAIN_MODEL,
     MIN_TRAIN_POINTS,
     NOTE_FIGURES_DIR,
+    RUN_SUFFIX,
     SAMPLING_CONFIG,
     checked_data_cutoff,
     cutoff_dir,
@@ -109,7 +110,9 @@ CALIB_DIR_FR = f"{CALIB_DIR}/fr"
 SENS_DIR = f"{CUTOFF_DIR}/sensitivity"
 HIGH_LEVEL_DIR = f"{CUTOFF_DIR}/high_level"
 # The French note's curated figures, refreshed by every run (a write-up folder, so not dated).
-NOTE_FIG_DIR = str(NOTE_FIGURES_DIR)
+# The comparison run on calendar time (`config.RUN_SUFFIX`) writes them beside its other outputs
+# instead, so that it never replaces the note's.
+NOTE_FIG_DIR = f"{CUTOFF_DIR}/note_figures" if RUN_SUFFIX else str(NOTE_FIGURES_DIR)
 
 # ---- Output directories ----
 # Created explicitly rather than relying on git having materialised them when

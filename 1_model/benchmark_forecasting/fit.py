@@ -10,7 +10,13 @@ import numpy as np
 import pandas as pd
 import pymc as pm
 
-from benchmark_forecasting.config import FITS_SUBDIR, ModelConfig, SamplingConfig, cutoff_dir
+from benchmark_forecasting.config import (
+    FITS_SUBDIR,
+    MAX_RHAT,
+    ModelConfig,
+    SamplingConfig,
+    cutoff_dir,
+)
 from benchmark_forecasting.data import prepare_dataset
 from benchmark_forecasting.model import build_model, sampler_initvals
 
@@ -77,6 +83,71 @@ def n_divergent(idata: az.InferenceData) -> int:
     if stats is None or "diverging" not in stats:
         return -1
     return int(stats.attrs.get("n_divergent_sampled", stats["diverging"].sum()))
+
+
+class ConvergenceError(RuntimeError):
+    """A fit whose chains disagree (r-hat above the threshold) was about to be used."""
+
+
+def convergence(idata: az.InferenceData) -> dict:
+    """How well the chains of a fit agree: the largest r-hat over every posterior variable
+    (rank-normalised split r-hat, `az.rhat`), the variable that carries it, the divergent
+    transitions over every sampled draw (`n_divergent`) and their share of those draws.
+
+    A variable that never moves (the asymptote of a pinned benchmark) has no r-hat and is
+    skipped; with fewer than four kept draws per chain no variable has one, and `max_rhat` is
+    NaN.
+    """
+    rhat = az.rhat(idata.posterior)
+    worst = {v: float(rhat[v].max(skipna=True)) for v in rhat.data_vars}
+    worst = {v: r for v, r in worst.items() if np.isfinite(r)}
+    var = max(worst, key=worst.get) if worst else ""
+    n_div = n_divergent(idata)
+    stats = idata.sample_stats if "sample_stats" in idata.groups() else None
+    n_draws = int(idata.posterior.sizes["chain"] * idata.posterior.sizes["draw"])
+    if stats is not None:
+        n_draws = int(stats.attrs.get("n_draws_sampled", n_draws))
+    return {"max_rhat": worst.get(var, float("nan")), "max_rhat_var": var, "n_divergent": n_div,
+            "n_draws": n_draws, "divergent_share": n_div / n_draws if n_div >= 0 else float("nan")}
+
+
+def check_convergence(idata: az.InferenceData, label: str, *, max_rhat: float = MAX_RHAT,
+                      require: bool = True) -> dict:
+    """Print the convergence line of a fit and stop on one whose chains disagree.
+
+    Raises `ConvergenceError` when the largest r-hat exceeds `max_rhat`, or cannot be computed:
+    such a fit is not a sample of the posterior, and nothing computed from it (saturation
+    shares, LOO, figures) means anything. On 2026-11-18 a sensitivity variant with three chains
+    of four stuck near the starting point (r-hat 3.5, LOO-ELPD -38,988 against about 2,500 for
+    the seven others) went into the sensitivity table, the LOO comparison and its figures without
+    a word. The r-hat is compared at two decimals, the precision the paper prints it at and about
+    what 2,000 kept draws resolve. With `require=False` the fit is only flagged, for diagnosis.
+    A fit whose cache name contains one of the comma-separated fragments of the environment
+    variable `BF_ALLOW_NONCONVERGED` is flagged and used anyway: for a run that must finish while
+    a known refusal waits for a decision, naming that fit alone and no other, which still stops
+    the run. Returns `convergence(idata)`.
+    """
+    diag = convergence(idata)
+    line = (f"r-hat max {diag['max_rhat']:.3f} ({diag['max_rhat_var'] or 'too few draws'}), "
+            f"{diag['n_divergent']:,} divergent of {diag['n_draws']:,} draws "
+            f"({diag['divergent_share']:.1%})")
+    if round(diag["max_rhat"], 2) <= max_rhat:  # False for NaN
+        print(f"  Convergence: {line}")
+        return diag
+    message = (f"{label} has NOT CONVERGED: {line}; r-hat must stay at or below {max_rhat}. "
+               "Sample it again (delete its cache, or change the model or the sampling settings) "
+               "before using any number of this fit; `require_converged=False` loads it for "
+               "diagnosis.")
+    print("\n" + "!" * 100 + f"\n  {message}\n" + "!" * 100 + "\n", flush=True)
+    fragments = os.environ.get("BF_ALLOW_NONCONVERGED", "").split(",")
+    allowed = [a for a in fragments if a and a in label]
+    if require and allowed:
+        print(f"  USED ANYWAY, named in BF_ALLOW_NONCONVERGED ({allowed[0]}): every number of "
+              f"{label} comes from chains that disagree.\n", flush=True)
+        return diag
+    if require:
+        raise ConvergenceError(message)
+    return diag
 
 
 def _cast_floats(idata: az.InferenceData, groups, src, dst) -> az.InferenceData:
@@ -178,6 +249,7 @@ def fit(
     cache_tag: str | None = None,
     use_cache: bool = True,
     fits_dir: Path | None = None,
+    require_converged: bool = True,
 ) -> tuple[az.InferenceData, pm.Model]:
     """Fit the model and return (idata, model).
 
@@ -194,6 +266,9 @@ def fit(
         fingerprints, see `prune_stale_fits`).  Set to *False* to force re-fitting.
     fits_dir : the cache folder, normally the run's ``3_outputs/<cutoff>/fits/``
         (``config.cutoff_dir(tag) / config.FITS_SUBDIR``); defaults to the no-cutoff one.
+    require_converged : if *True* (default), a fit whose largest r-hat exceeds
+        ``config.MAX_RHAT`` raises `ConvergenceError`, sampled or reloaded (`check_convergence`;
+        a sampled one is cached first, so it can be inspected). *False* only flags it.
     """
     fits_dir = Path(fits_dir) if fits_dir is not None else cutoff_dir(None) / FITS_SUBDIR
     model = build_model(prepared, cfg)
@@ -222,6 +297,7 @@ def fit(
         # thin_idata: a cache from before SAVE_THIN
         idata = widen_idata(thin_idata(az.from_netcdf(str(cache_path))))
         os.utime(cache_path)  # mark it used, for `prune_stale_fits`
+        check_convergence(idata, cache_path.name, require=require_converged)
         return idata, model
 
     if samp.sampler == "nutpie":
@@ -270,7 +346,9 @@ def fit(
                 old.unlink()
                 print(f"  Removed stale fit: {old.name}")
 
-    return widen_idata(idata), model
+    idata = widen_idata(idata)
+    check_convergence(idata, cache_path.name, require=require_converged)
+    return idata, model
 
 
 def temporal_holdout(
@@ -282,6 +360,7 @@ def temporal_holdout(
     min_train_points: int = 5,
     use_cache: bool = True,
     fits_dir: Path | None = None,
+    require_converged: bool = True,
 ) -> az.InferenceData:
     """Train on data before cutoff_date, evaluate on data >= cutoff_date.
 
@@ -290,7 +369,7 @@ def temporal_holdout(
     and the centre of the prior on the inflection date, `days_mid`, half of the last observed
     day per benchmark. Until 2026-09-10 that centre was taken from the whole cutoff dataset,
     test period included, a leak of the test dates into the prior. `fits_dir` is the run's cache
-    folder, as in `fit`.
+    folder and `require_converged` the convergence guard, as in `fit`.
     """
     train_raw = raw.loc[raw["release_date"] < cutoff_date]
     train = prepare_dataset(train_raw, top_n=cfg.top_n)
@@ -307,7 +386,7 @@ def temporal_holdout(
     # The training set depends on min_train_points, so it belongs in the cache key.
     cutoff_tag = f"{cutoff_date.strftime('%Y%m%d')}_min{min_train_points}"
     idata, model = fit(train, cfg, samp, cache_tag=f"retro_{cutoff_tag}", use_cache=use_cache,
-                       fits_dir=fits_dir)
+                       fits_dir=fits_dir, require_converged=require_converged)
 
     bench_codes = pd.Categorical(
         test["benchmark"],

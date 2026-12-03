@@ -1,8 +1,10 @@
 """Locks on the numbered layout: outputs per cutoff under 3_outputs/, nothing pointing at the
 old Plots/ and Fits/ folders, no personal path in a tracked file."""
 
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from benchmark_forecasting import config
@@ -25,6 +27,30 @@ def test_cutoff_dir_is_dated_first():
     assert config.cutoff_dir("_cutoff20260907") == config.cutoff_dir("cutoff20260907")
     assert config.cutoff_dir(None) == ROOT / "3_outputs" / "no_cutoff"
     assert config.NOTE_FIGURES_DIR == ROOT / "4_writeups" / "note" / "figures"
+
+
+def test_a_calendar_clock_run_has_its_own_folders(monkeypatch):
+    monkeypatch.setattr(config, "RUN_SUFFIX", "_calendar")
+    assert config.cutoff_dir("cutoff20261202") == ROOT / "3_outputs" / "cutoff20261202_calendar"
+    assert config.cutoff_dir(None) == ROOT / "3_outputs" / "no_cutoff_calendar"
+
+
+def test_the_joint_clock_follows_the_environment_variable():
+    """BF_JOINT_CLOCK picks the clock of the joint variants and the run folder, in a fresh
+    interpreter since config reads it at import."""
+    code = ("from benchmark_forecasting import config as c;"
+            "print(c.RUN_SUFFIX or '-', c.JOINT_CLOCK,"
+            " *[c.ALL_MODEL_CONFIGS[n].clock for n in c.ALL_MODEL_CONFIGS])")
+    def run(env):
+        return subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
+                              text=True, env={**os.environ, **env}).stdout.split()
+
+    assert run({"BF_JOINT_CLOCK": "calendar"}) == [
+        "_calendar", "calendar", *["calendar"] * 8]
+    default = run({"BF_JOINT_CLOCK": "accelerating"})
+    assert default[:2] == ["-", "accelerating"]
+    assert default[2:] == ["accelerating", "accelerating", "calendar", "calendar",
+                           "accelerating", "accelerating", "calendar", "calendar"]
 
 
 def test_no_stale_output_paths():

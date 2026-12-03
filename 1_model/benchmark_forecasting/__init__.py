@@ -23,16 +23,25 @@ from benchmark_forecasting.evaluate import (
     saturated_proportion,
     saturation_dates,
 )
-from benchmark_forecasting.fit import data_fingerprint, fit, n_divergent, temporal_holdout
+from benchmark_forecasting.fit import (
+    ConvergenceError,
+    check_convergence,
+    data_fingerprint,
+    fit,
+    n_divergent,
+    temporal_holdout,
+)
 from benchmark_forecasting.forecast import generate_forecast
 from benchmark_forecasting.model import build_model, sampler_initvals
 from benchmark_forecasting.sync import sync
 
 __all__ = [
+    "ConvergenceError",
     "ModelConfig",
     "SamplingConfig",
     "asymptote_bounds",
     "build_model",
+    "check_convergence",
     "config",
     "conformal_prediction_coverage",
     "conformal_prediction_coverage_grouped",

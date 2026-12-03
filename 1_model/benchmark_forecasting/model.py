@@ -4,6 +4,8 @@ import numpy as np
 import pandas as pd
 import pymc as pm
 import pytensor.tensor as pt
+from pymc.distributions.continuous import SkewNormalRV
+from pymc.distributions.dist_math import check_parameters
 from pymc.distributions.transforms import Interval
 
 from benchmark_forecasting.config import ModelConfig
@@ -13,6 +15,9 @@ from benchmark_forecasting.marginal import (
     gamma_table,
     hermite_logp,
     neg_skew_table,
+    quantile_log_x,
+    quantile_table,
+    quantile_z,
 )
 
 # The marginal priors of an independent model with its hyperpriors integrated out
@@ -113,6 +118,62 @@ def calendar_days(clock, gamma, phi=None):
     return np.where(reachable, out, np.inf)
 
 
+def _log_ndtr(x):
+    """log Phi(x), the standard normal log-CDF, with a gradient finite at any x.
+
+    Below -1 it is written with the scaled complementary error function,
+    log(erfcx(-x / sqrt 2) / 2) - x^2 / 2, whose derivative stays finite however far in the tail;
+    each branch is fed a harmless value on the other's side, so the unused one cannot turn the
+    gradient into 0 * inf (erfcx of a negative argument overflows beyond x = 37.7).
+    """
+    tail = pt.lt(x, -1.0)
+    x_tail = pt.switch(tail, x, -1.0)
+    x_body = pt.switch(tail, -1.0, x)
+    return pt.switch(
+        tail,
+        pt.log(pt.erfcx(-x_tail / np.sqrt(2.0)) / 2.0) - x_tail**2 / 2.0,
+        pt.log1p(-pt.erfc(x_body / np.sqrt(2.0)) / 2.0),
+    )
+
+
+class _SkewNormalTailRV(SkewNormalRV):
+    """PyMC's skew-normal random variable (same draws, same random stream) under a type of its
+    own, so that `SkewNormalTail`'s log-density is dispatched to it alone and `pm.SkewNormal`
+    keeps PyMC's."""
+
+
+class SkewNormalTail(pm.SkewNormal):
+    """`pm.SkewNormal` with a log-density whose gradient is finite at any distance from the curve.
+
+    The density is PyMC's, 2 phi(z) Phi(alpha z) / sigma with z = (value - mu) / sigma. PyMC
+    writes log Phi as log(1 + erf(alpha z / sqrt 2)), and PyTensor keeps its value finite by
+    switching to an expansion at alpha z = -37.68, where erfc underflows. Just before that
+    switch the gradient nutpie compiles is undefined (NaN and infinite entries, which nutpie
+    treats as an error) over a thin band, with a finite gradient on both sides.
+
+    A score 37 sd above its curve does not occur near the posterior, but one can start beyond
+    the band: at the sampler's starting point every curve still has the prior's growth rate and
+    inflection date. On the 2026-11-18 data the first TriviaQA score (0.712 on day 0, the curve
+    still at the lower bound and the noise at its floor) starts 41.5 sd above the logistic curve,
+    against 20.6 sd for the worst point of the 2026-10-01 data and 24.8 sd under the Harvey
+    curve, which start on the near side. A trajectory that steps into the band is a divergence
+    and nutpie shortens the step, soon too short to step over it: three chains of four of the
+    logistic joint skew-normal fit stayed in front of the band, that score at alpha z = -37.68
+    (6,000 divergent transitions of 8,000, r-hat 3.5, at target acceptance 0.9, 0.95 and 0.99
+    alike). With `_log_ndtr` the four chains reach the posterior within 100 warmup iterations
+    (no divergent transition in 8,000 draws, r-hat 1.007).
+    """
+
+    rv_type = _SkewNormalTailRV
+    rv_op = _SkewNormalTailRV()
+
+    def logp(value, mu, sigma, alpha):
+        z = (value - mu) / sigma
+        res = (np.log(2.0) - 0.5 * np.log(2.0 * np.pi) - pt.log(sigma) - 0.5 * z**2
+               + _log_ndtr(alpha * z))
+        return check_parameters(res, sigma > 0, msg="sigma > 0")
+
+
 def _xi_table(top_n: int) -> dict:
     return dict(mean=0.05 + top_n / 50, sd=0.02, sigma_scale=0.05, clamp=True, x_lo=1e-5, x_hi=2.0)
 
@@ -132,12 +193,13 @@ def sampler_initvals(prepared: pd.DataFrame, cfg: ModelConfig) -> dict[str, np.n
     mu_raw = (cfg.L_prior_mu - cfg.L_min) / (1.0 - cfg.L_min)
     init = {"L_raw": np.where(mu_raw > floor_raw, mu_raw, (floor_raw + 1.0) / 2.0)}
     if marginalised(cfg):
-        # The flat variables carrying the marginal priors start where the hierarchical model
-        # starts: k, xi and alpha at their hyperprior means, s at -1 (its truncated normal's
-        # starting point). At s = -3.5 the numba gradient of the skew-normal likelihood was NaN
-        # on MMLU at the start (log Phi of a very negative argument), and nutpie refused it.
+        # The variables carrying the marginal priors start where the hierarchical model
+        # starts: k (through its quantile coordinate), xi and alpha at their hyperprior means,
+        # s at -1 (its truncated normal's starting point). At s = -3.5 the numba gradient of the
+        # skew-normal likelihood was NaN on MMLU at the start (log Phi of a very negative
+        # argument), and nutpie refused it.
         n = len(floor_raw)
-        init["k"] = np.full(n, K_TABLE["mean"])
+        init["k_z"] = np.full(n, float(quantile_z(K_TABLE["mean"], quantile_table(**K_TABLE))))
         init["xi_base"] = np.full(n, _xi_table(cfg.top_n)["mean"])
         if cfg.sigmoid == "harvey":
             init["alpha_raw"] = np.full(n, ALPHA_TABLE["mean"])
@@ -299,8 +361,12 @@ def build_model(prepared: pd.DataFrame, cfg: ModelConfig) -> pm.Model:
 
         # Growth rate
         if marg:
-            k = pm.HalfFlat("k", dims="benchmark")
-            pm.Potential("k_prior", pt.sum(hermite_logp(pt.log(k), gamma_table(**K_TABLE))))
+            # Sampled in its prior's quantile coordinate (marginal.quantile_table): the same prior,
+            # without the plateau of the left tail in log k that traps a chain at k = 0.
+            k_z = pm.Normal("k_z", 0.0, 1.0, dims="benchmark")
+            k = pm.Deterministic(
+                "k", pt.exp(quantile_log_x(k_z, quantile_table(**K_TABLE))), dims="benchmark"
+            )
         else:
             k_mu = pm.Gamma("k_mu", mu=0.005, sigma=0.002, dims=None if joint else "benchmark")
             k_sigma = pm.HalfNormal("k_sigma", sigma=0.005, dims=None if joint else "benchmark")
@@ -398,7 +464,7 @@ def build_model(prepared: pd.DataFrame, cfg: ModelConfig) -> pm.Model:
                 )
                 s = pm.TruncatedNormal("s", mu=s_mu, sigma=s_sigma, upper=0, dims="benchmark")
 
-            pm.SkewNormal(
+            SkewNormalTail(
                 "y",
                 mu=mu,
                 sigma=xi,

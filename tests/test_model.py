@@ -6,10 +6,13 @@ import arviz as az
 import numpy as np
 import pandas as pd
 import pymc as pm
+import pytest
 
 from benchmark_forecasting import config
 from benchmark_forecasting.data import prepare_dataset
 from benchmark_forecasting.fit import (
+    ConvergenceError,
+    check_convergence,
     compact_idata,
     data_fingerprint,
     fit,
@@ -20,7 +23,7 @@ from benchmark_forecasting.fit import (
     thin_idata,
     widen_idata,
 )
-from benchmark_forecasting.model import build_model, sampler_initvals
+from benchmark_forecasting.model import SkewNormalTail, build_model, sampler_initvals
 
 
 def _raw():
@@ -104,7 +107,8 @@ def test_the_nutpie_path_respects_the_floor_and_keeps_the_log_likelihood(tmp_pat
     prepared = prepare_dataset(_raw(), top_n=3)
     samp = config.SamplingConfig(draws=20, tune=50, seed=1, progressbar=False)
     assert samp.sampler == "nutpie"
-    idata, _ = fit(prepared, config.ModelConfig(), samp, use_cache=False, fits_dir=tmp_path)
+    idata, _ = fit(prepared, config.ModelConfig(), samp, use_cache=False, fits_dir=tmp_path,
+                   require_converged=False)
     assert "log_likelihood" in idata.groups() and "diverging" in idata.sample_stats
     assert float(idata.posterior["L"].sel(benchmark="Human").min()) >= 0.9
 
@@ -116,12 +120,14 @@ def test_fit_caches_under_the_given_folder_with_the_documented_name(tmp_path, ca
     cfg = config.ModelConfig()
     samp = config.SamplingConfig(draws=5, tune=5, target_accept=0.95, seed=1, progressbar=False)
     fits = tmp_path / "fits"
-    sampled, _ = fit(prepared, cfg, samp, cache_tag="cutoff20260907", fits_dir=fits)
+    sampled, _ = fit(prepared, cfg, samp, cache_tag="cutoff20260907", fits_dir=fits,
+                     require_converged=False)
     expected = fits / (f"{cfg.slug}_cutoff20260907_ta95_n5t5_s1_nutpie"
                        f"_d{data_fingerprint(prepared)}.nc")
     assert expected.exists(), sorted(p.name for p in fits.iterdir())
     capsys.readouterr()
-    reloaded, _ = fit(prepared, cfg, samp, cache_tag="cutoff20260907", fits_dir=fits)
+    reloaded, _ = fit(prepared, cfg, samp, cache_tag="cutoff20260907", fits_dir=fits,
+                      require_converged=False)
     assert "Loading cached fit" in capsys.readouterr().out, "second call must reload the cache"
     assert [p.name for p in fits.iterdir()] == [expected.name]
     stored = az.from_netcdf(str(expected))
@@ -131,6 +137,10 @@ def test_fit_caches_under_the_given_folder_with_the_documented_name(tmp_path, ca
         assert idata.posterior["L"].dtype == idata.log_likelihood["y"].dtype == np.float64
     np.testing.assert_array_equal(sampled.posterior["L"].values, reloaded.posterior["L"].values,
                                   err_msg="sampled and reloaded fits return the same draws")
+    # A reloaded fit goes through the same guard as a sampled one: this toy fit, too short to
+    # have converged, is refused unless the caller asks for it as it is.
+    with pytest.raises(ConvergenceError, match=expected.name):
+        fit(prepared, cfg, samp, cache_tag="cutoff20260907", fits_dir=fits)
 
 
 def test_a_new_fit_deletes_the_same_fit_on_older_data(tmp_path):
@@ -143,7 +153,7 @@ def test_a_new_fit_deletes_the_same_fit_on_older_data(tmp_path):
     stem = f"{cfg.slug}_cutoff20260907_n5t5_s1_nutpie"
     (fits / f"{stem}_d000000.nc").write_bytes(b"old data")
     (fits / f"{stem}_ta95_d000000.nc").write_bytes(b"another fit")
-    fit(prepared, cfg, samp, cache_tag="cutoff20260907", fits_dir=fits)
+    fit(prepared, cfg, samp, cache_tag="cutoff20260907", fits_dir=fits, require_converged=False)
     assert sorted(p.name for p in fits.iterdir()) == sorted(
         [f"{stem}_d{data_fingerprint(prepared)}.nc", f"{stem}_ta95_d000000.nc"])
 
@@ -169,7 +179,7 @@ def test_temporal_holdout_files_its_cache_under_the_run_folder(tmp_path):
     fits = tmp_path / "fits"
     cutoff = pd.Timestamp(raw["release_date"].max()) - pd.Timedelta(days=200)
     idata = temporal_holdout(raw, cutoff_date=cutoff, cfg=config.ModelConfig(), samp=samp,
-                             min_train_points=2, fits_dir=fits)
+                             min_train_points=2, fits_dir=fits, require_converged=False)
     names = sorted(p.name for p in fits.iterdir())
     assert names and all(f"retro_{cutoff:%Y%m%d}_min2" in n for n in names), names
     assert "predictions" in idata.groups()
@@ -193,18 +203,38 @@ def test_marginal_priors_keep_the_hierarchical_means():
         assert abs(np.trapezoid(py * x, y) / mass - mean) < 0.01 * mean
 
 
+def test_the_quantile_coordinate_of_k_keeps_its_marginal_prior():
+    """k = F^-1(Phi(z)) with z ~ N(0, 1) has the marginal prior of the table (to interpolation
+    accuracy), the map is increasing, and the plateau of the left tail sits within z < -2."""
+    from scipy import stats
+
+    from benchmark_forecasting import marginal
+    from benchmark_forecasting.model import K_TABLE
+
+    tab, q = marginal.gamma_table(**K_TABLE), marginal.quantile_table(**K_TABLE)
+    z = np.linspace(-5.5, 5.5, 200001)
+    y = marginal._hermite(z, q.z0, q.h, q.y, q.m, symbolic=False)
+    assert (np.diff(y) > 0).all()
+    induced = stats.norm.logpdf(z) - np.log(np.gradient(y, z))
+    diff = induced - marginal._log_density_y(tab, y)
+    assert np.ptp(diff) < 0.01          # equal up to the normalising constant
+    assert -2.2 < marginal.quantile_z(1e-8, q) < -1.9
+    assert np.isclose(np.exp(y[np.searchsorted(z, marginal.quantile_z(0.005, q))]), 0.005,
+                      rtol=1e-3)
+
+
 def test_the_marginalised_independent_model_has_no_per_benchmark_hyperpriors():
     from dataclasses import replace
 
     prepared = prepare_dataset(_raw(), top_n=3)
     cfg = config.ModelConfig(joint=False)
-    assert cfg.slug.endswith("_marg")
+    assert cfg.slug.endswith("_margq")
     model = build_model(prepared, cfg)
     names = {v.name for v in model.free_RVs}
-    assert names == {"L_raw", "tau", "k", "alpha_raw", "xi_base", "s_neg"}
+    assert names == {"L_raw", "tau", "k_z", "alpha_raw", "xi_base", "s_neg"}
     point = model.initial_point()
     init = sampler_initvals(prepared, cfg)
-    assert set(init) == {"L_raw", "k", "xi_base", "alpha_raw", "s_neg"}
+    assert set(init) == {"L_raw", "k_z", "xi_base", "alpha_raw", "s_neg"}
     assert np.isfinite(model.compile_logp()(point))
     # the joint model ignores the flag
     assert replace(config.ModelConfig(), hyper_marginalised=True).slug == config.ModelConfig().slug
@@ -366,3 +396,94 @@ def test_the_numpy_clock_matches_the_model_clock_and_inverts_it():
     # A slowing clock has a bounded future: past it, the calendar day is +inf.
     assert np.isinf(calendar_days(365.25 / 0.5 + 1.0, -0.5))
     assert np.isinf(calendar_days(1e6, -0.5, 0.2))
+
+
+def test_the_skew_normal_is_pymcs_density_with_a_gradient_finite_in_the_far_tail():
+    """Same density as scipy's skew-normal and same draws as `pm.SkewNormal`; the gradient is
+    finite 60 sd from the curve on either side and at any skewness, where PyMC's log(1 + erf)
+    gives 0 / 0 (a score 41.5 sd above the starting curve trapped three chains of four)."""
+    import pytensor
+    import pytensor.tensor as pt
+    from scipy import stats
+
+    value, alpha = pt.dvectors("value", "alpha")
+    logp = pm.logp(SkewNormalTail.dist(mu=0.5, sigma=0.02, alpha=alpha), value)
+    fn = pytensor.function([value, alpha], [logp, *pytensor.grad(logp.sum(), [value, alpha])])
+    z = np.array([-60.0, -45.0, -37.68, -5.0, -1.0, 0.0, 0.5, 3.0, 37.68, 45.0, 60.0])
+    for a in (-3.5, -1.0, 0.0, 2.0):
+        out, d_value, d_alpha = fn(0.5 + 0.02 * z, np.full_like(z, a))
+        np.testing.assert_allclose(out, stats.skewnorm.logpdf(z, a) - np.log(0.02), rtol=1e-12)
+        assert np.isfinite(d_value).all() and np.isfinite(d_alpha).all(), a
+    # the far tail's slope against a finite difference: d/dv log f at alpha z = -45
+    h = 1e-7
+    up, down = (fn(np.array([0.5 + 0.02 * 45.0 + e]), np.array([-1.0]))[0][0] for e in (h, -h))
+    slope = fn(np.array([0.5 + 0.02 * 45.0]), np.array([-1.0]))[1][0]
+    np.testing.assert_allclose(slope, (up - down) / (2 * h), rtol=1e-6)
+    draws = [pm.draw(d.dist(mu=0.5, sigma=0.1, alpha=-2.0, size=6), random_seed=3)
+             for d in (SkewNormalTail, pm.SkewNormal)]
+    np.testing.assert_array_equal(*draws, err_msg="posterior predictive draws are PyMC's")
+    model = build_model(prepare_dataset(_raw(), top_n=3), config.ModelConfig())
+    assert isinstance(model["y"].owner.op, type(SkewNormalTail.rv_op)), "the model's likelihood"
+
+
+def test_a_fit_whose_chains_disagree_is_refused():
+    """`check_convergence` passes chains that agree, skips a variable that never moves and
+    raises on a fit with one chain apart (or too short for an r-hat) unless told to only flag
+    it; the comparison is at two decimals."""
+    rng = np.random.default_rng(0)
+    chains, draws = 4, 500
+    good = {"k": rng.normal(size=(chains, draws, 3)), "L": np.ones((chains, draws, 2))}
+    diverging = np.zeros((chains, draws), dtype=bool)
+    diverging[0, :10] = True
+    idata = az.from_dict(posterior=good, sample_stats={"diverging": diverging})
+    diag = check_convergence(idata, "toy")
+    assert diag["max_rhat"] < 1.02 and diag["max_rhat_var"] == "k"
+    assert (diag["n_divergent"], diag["n_draws"], diag["divergent_share"]) == (10, 2000, 0.005)
+
+    stuck = {"k": good["k"].copy(), "L": good["L"]}
+    stuck["k"][3, :, 1] += 5.0  # one chain somewhere else on one benchmark
+    bad = az.from_dict(posterior=stuck, sample_stats={"diverging": diverging})
+    with pytest.raises(ConvergenceError, match="toy has NOT CONVERGED"):
+        check_convergence(bad, "toy")
+    real = check_convergence(bad, "toy", require=False)["max_rhat"]
+    assert real > 1.5
+    # the bound is compared at two decimals: the r-hat's own rounding passes, 0.01 less does not
+    assert check_convergence(bad, "toy", max_rhat=round(real, 2))["max_rhat"] == real
+    with pytest.raises(ConvergenceError):
+        check_convergence(bad, "toy", max_rhat=round(real, 2) - 0.01)
+    short = az.from_dict(posterior={"k": rng.normal(size=(4, 2, 3))})
+    assert np.isnan(check_convergence(short, "toy", require=False)["max_rhat"])
+    with pytest.raises(ConvergenceError):  # too short for an r-hat: cannot be certified
+        check_convergence(short, "toy")
+
+
+def test_a_refused_fit_can_be_named_in_the_environment_and_only_that_one(monkeypatch):
+    rng = np.random.default_rng(0)
+    draws = rng.normal(size=(4, 500, 3))
+    draws[3, :, 1] += 5.0
+    bad = az.from_dict(posterior={"k": draws})
+    monkeypatch.setenv("BF_ALLOW_NONCONVERGED", "other_fit,logistic_independent_normal")
+    assert check_convergence(bad, "logistic_independent_normal_x.nc")["max_rhat"] > 1.5
+    with pytest.raises(ConvergenceError):
+        check_convergence(bad, "harvey_independent_normal_x.nc")
+    monkeypatch.setenv("BF_ALLOW_NONCONVERGED", "")
+    with pytest.raises(ConvergenceError):
+        check_convergence(bad, "logistic_independent_normal_x.nc")
+
+
+def test_the_independent_variants_sample_at_their_own_seed():
+    """Full-data and holdout fits of the independent variants share one seed, the joint ones
+    keep the default; the seed is in the cache name, so no cache of the other seed is reused."""
+    for cfg in config.ALL_MODEL_CONFIGS.values():
+        want = 42 if cfg.joint else config.INDEPENDENT_SEED
+        assert config.sampling_for(cfg).seed == config.holdout_sampling_for(cfg).seed == want
+    assert config.INDEPENDENT_SEED != 42
+
+
+def test_a_holdout_seed_override_applies_to_its_clock_and_cutoff_only():
+    joint_calendar = config.ModelConfig(joint=True, clock="calendar")
+    joint_accelerating = config.ModelConfig(joint=True, clock="accelerating")
+    assert config.holdout_sampling_for(joint_calendar, "2026-01-01").seed == 43
+    assert config.holdout_sampling_for(joint_calendar, "2025-01-01").seed == 42
+    assert config.holdout_sampling_for(joint_calendar).seed == 42
+    assert config.holdout_sampling_for(joint_accelerating, "2026-01-01").seed == 42

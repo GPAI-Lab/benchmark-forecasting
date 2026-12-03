@@ -145,20 +145,119 @@ def neg_skew_table(mu0: float, sd0: float, sigma_scale: float) -> LogDensityTabl
                   child_logpdf=lambda q, nm, sig: child(q, -nm, sig))
 
 
-def hermite_logp(y, table: LogDensityTable):
-    """log p(x) at y = g(x), a pytensor expression: cubic Hermite inside the table, linear in
-    y outside it."""
-    import pytensor.tensor as pt
-    n = table.f.size
-    f = pt.constant(table.f)
-    m = pt.constant(table.m)
-    u = (y - table.y0) / table.h
-    i = pt.cast(pt.clip(pt.floor(u), 0, n - 2), "int64")
+def _hermite(x, x0: float, h: float, f: np.ndarray, m: np.ndarray, symbolic: bool):
+    """Cubic Hermite interpolation of the knot values f (slopes m) on the uniform grid
+    x0 + h i, linear beyond its ends; a pytensor expression when `symbolic`, numpy otherwise."""
+    n = f.size
+    if symbolic:
+        import pytensor.tensor as pt
+        fk, mk = pt.constant(f), pt.constant(m)
+        u = (x - x0) / h
+        i = pt.cast(pt.clip(pt.floor(u), 0, n - 2), "int64")
+        where = pt.switch
+    else:
+        x = np.asarray(x, dtype=float)
+        fk, mk = f, m
+        u = (x - x0) / h
+        i = np.clip(np.floor(u), 0, n - 2).astype(np.int64)
+        where = np.where
     t = u - i
-    f0, f1, m0, m1 = f[i], f[i + 1], m[i] * table.h, m[i + 1] * table.h
+    f0, f1, m0, m1 = fk[i], fk[i + 1], mk[i] * h, mk[i + 1] * h
     t2, t3 = t * t, t * t * t
     inside = ((2 * t3 - 3 * t2 + 1) * f0 + (t3 - 2 * t2 + t) * m0
               + (-2 * t3 + 3 * t2) * f1 + (t3 - t2) * m1)
-    below = table.f[0] + table.m[0] * (y - table.y0)
-    above = table.f[-1] + table.m[-1] * (y - (table.y0 + (n - 1) * table.h))
-    return pt.switch(u < 0, below, pt.switch(u > n - 1, above, inside))
+    below = f[0] + m[0] * (x - x0)
+    above = f[-1] + m[-1] * (x - (x0 + (n - 1) * h))
+    return where(u < 0, below, where(u > n - 1, above, inside))
+
+
+def hermite_logp(y, table: LogDensityTable):
+    """log p(x) at y = g(x), a pytensor expression: cubic Hermite inside the table, linear in
+    y outside it."""
+    return _hermite(y, table.y0, table.h, table.f, table.m, symbolic=True)
+
+
+# ── Quantile coordinate of a log-scale marginal ─────────────────────────────
+# The marginal of the growth rate k has a heavy left tail in log k: with the hyperpriors
+# integrated out, the Gamma's shape (mu / sigma)^2 can be near 0, so the log-density of log k
+# falls by only 0.04 to 0.35 per unit between k = 1e-30 and 1e-6, a plateau that still holds
+# 4 % of the prior mass. On a benchmark whose curve the data place well away from k = 0, a chain
+# that wanders onto that plateau sees a flat likelihood (the curve is flat there, and tau has no
+# gradient) and almost no prior force, and stays (one chain of four on AISI CTF Suites - Expert,
+# 2026-12-02, r-hat 1.53). Sampling z ~ N(0, 1) and setting k = F^-1(Phi(z)), F the marginal's
+# CDF, leaves the prior of k, hence the model and its posterior, unchanged, and folds the
+# plateau into z < -2, where the normal prior pulls back with a force of |z|.
+Z_MAX_QUANTILE, N_QUANTILE = 6.0, 4001
+
+
+@dataclass(frozen=True)
+class QuantileTable:
+    """y = log x = log F^-1(Phi(z)) on a uniform grid of z, with dy/dz, for Hermite
+    interpolation; `y_fine` and `z_fine` are the dense monotone pairs it was inverted from."""
+    z0: float
+    h: float
+    y: np.ndarray
+    m: np.ndarray
+    y_fine: np.ndarray
+    z_fine: np.ndarray
+
+
+def _log_density_y(table: LogDensityTable, y):
+    """log density of y = log x under a log-scale table, as the model reads it (Hermite inside,
+    linear beyond): log p(x) + y."""
+    return _hermite(y, table.y0, table.h, table.f, table.m, symbolic=False) + y
+
+
+@cache
+def quantile_table(**table_kw) -> QuantileTable:
+    """The quantile map of `gamma_table(**table_kw)` (a log-scale table), tails included.
+
+    The CDF in y = log x is integrated on a fine grid from the table's own density (Hermite
+    inside, linear in y outside, as `hermite_logp` reads it); beyond the table its log-density
+    is linear, so the tails are exponential in y and integrated exactly. The map covers
+    |z| <= Z_MAX_QUANTILE (all but 2e-9 of the mass) and is linear in z beyond it.
+    """
+    tab = gamma_table(**table_kw)
+    y_lo, y_hi = tab.y0, tab.y0 + tab.h * (tab.f.size - 1)
+    s_lo, s_hi = tab.m[0] + 1.0, tab.m[-1] + 1.0          # slopes of log p(y) beyond the table
+    if not (s_lo > 0 > s_hi):
+        raise ValueError("the table's tails do not decay; widen its range")
+    p_lo = float(np.exp(_log_density_y(tab, y_lo)))
+    p_hi = float(np.exp(_log_density_y(tab, y_hi)))
+    lo_mass, hi_mass = p_lo / s_lo, p_hi / -s_hi
+    # Inside the table: trapezoidal CDF on a grid 20 times finer than the table's.
+    y_in = np.linspace(y_lo, y_hi, 20 * (tab.f.size - 1) + 1)
+    p_in = np.exp(_log_density_y(tab, y_in))
+    cdf_in = lo_mass + np.concatenate([[0.0], np.cumsum(0.5 * (p_in[1:] + p_in[:-1])
+                                                        * np.diff(y_in))])
+    total = cdf_in[-1] + hi_mass
+    # Tails: reach z = -/+ Z_MAX_QUANTILE (and a little beyond) exactly.
+    tail = stats.norm.sf(Z_MAX_QUANTILE + 0.5)
+    y_left = np.linspace(y_lo + np.log(tail * total / lo_mass) / s_lo, y_lo, 4001)[:-1]
+    y_right = np.linspace(y_hi, y_hi + np.log(tail * total / hi_mass) / s_hi, 4001)[1:]
+    log_cdf_left = np.log(lo_mass) + s_lo * (y_left - y_lo) - np.log(total)
+    log_sf_right = np.log(hi_mass) + s_hi * (y_right - y_hi) - np.log(total)
+    z_left = special.ndtri(np.exp(log_cdf_left))
+    z_in = np.where(cdf_in < 0.5 * total, special.ndtri(cdf_in / total),
+                    -special.ndtri((total - cdf_in) / total))
+    z_right = -special.ndtri(np.exp(log_sf_right))
+    y_fine = np.concatenate([y_left, y_in, y_right])
+    z_fine = np.concatenate([z_left, z_in, z_right])
+    z = np.linspace(-Z_MAX_QUANTILE, Z_MAX_QUANTILE, N_QUANTILE)
+    y = np.interp(z, z_fine, y_fine)
+    # dy/dz = phi(z) / p(y), p normalised: exact at every knot.
+    log_py = np.where(y < y_lo, np.log(p_lo) + s_lo * (y - y_lo),
+                      np.where(y > y_hi, np.log(p_hi) + s_hi * (y - y_hi),
+                               _log_density_y(tab, np.clip(y, y_lo, y_hi))))
+    m = np.exp(stats.norm.logpdf(z) - (log_py - np.log(total)))
+    return QuantileTable(float(z[0]), float(z[1] - z[0]), y, m, y_fine, z_fine)
+
+
+def quantile_log_x(z, table: QuantileTable):
+    """log x at z (pytensor expression): cubic Hermite on the grid, linear beyond it."""
+    return _hermite(z, table.z0, table.h, table.y, table.m, symbolic=True)
+
+
+def quantile_z(x, table: QuantileTable) -> np.ndarray:
+    """The z of a value x (numpy), the inverse of `quantile_log_x`; used for initial points."""
+    return np.interp(np.log(x), table.y_fine, table.z_fine)
