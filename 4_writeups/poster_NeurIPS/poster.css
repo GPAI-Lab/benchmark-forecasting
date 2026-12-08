@@ -1,5 +1,5 @@
 /* NeurIPS 2026 poster, 140 x 90 cm landscape. Shared tokens, type scale and components;
-   each layout_*.html only adds its own grid. Lengths are millimetres on paper and font sizes
+   layout.html only adds its own grid. Lengths are millimetres on paper and font sizes
    real points, so what is written here is what gets printed. */
 
 @page { size: 1400mm 900mm; margin: 0; }

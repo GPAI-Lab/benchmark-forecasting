@@ -1,92 +1,353 @@
-"""Figures of the NeurIPS 2026 poster, drawn at their printed size (font sizes are real points).
+"""Figures of the NeurIPS 2026 poster: the current data (`config.DATA_CUTOFF`) under the
+analysis grid's model.
 
-Everything is read from the camera-ready run (cutoff 20261001), so the poster shows the numbers
-of the published paper: the per-benchmark table, the sensitivity results and the cache of the
-main fit. Nothing is sampled.
+The joint variants run on the shared accelerating clock (`config.JOINT_CLOCK`), as in the main
+run. The main model on calendar time, the paper's model, is added to the validation figure for
+comparison; its fits come from the calendar-time run of the same data
+(`3_outputs/<cutoff>_calendar/`, `BF_JOINT_CLOCK=calendar`).
 
-    uv run python 4_writeups/poster_NeurIPS/make_figures.py
+    uv run python 4_writeups/poster_NeurIPS/make_figures.py               # every figure
+    uv run python 4_writeups/poster_NeurIPS/make_figures.py panels        # some of them
+    uv run python 4_writeups/poster_NeurIPS/make_figures.py numbers       # only print the numbers
+    uv run python 4_writeups/poster_NeurIPS/make_figures.py fits          # sample missing fits
+    uv run --with segno python 4_writeups/poster_NeurIPS/make_figures.py qr   # the QR codes
 
-Writes SVG (text as outlines, so the poster does not depend on installed fonts) and a PNG
-preview of each figure into `figures/`:
+Fits are reloaded from the two runs' caches. Only `fits` samples: it fits, one after the other,
+the variants the caches lack (a few minutes each; never while another sampling runs).
+Without it the script stops on a missing cache. Figures are drawn at their printed size (font
+sizes are real points) and written, as SVG with text as outlines and a PNG preview, into
+`figures/`:
 
-- hero_*: share of the benchmarks saturated over time (posterior median and 80% interval) above
-  the per-category timeline of saturation dates, on one time axis;
-- robustness: share saturated by 2030 for the 8 model variants and 3 saturation thresholds;
-- holdout: where the held-out scores fell against the 80% interval, at three training cutoffs;
-- paper_*: the paper's own vector figures, converted from PDF;
-- eq_*: the model equations, typeset by LaTeX;
-- qr_*: QR codes (needs `segno`: `uv run --with segno python ...`; skipped when absent).
+- panel_*: one category of trajectories each, with its legend under the axes;
+- thumbnail.png: the image neurips.cc shows beside the paper, the mathematics trajectories at
+  exactly 320 x 256 px (PNG only);
+- eq_curve, eq_clock: the trajectory on the shared clock, typeset by LaTeX;
+- validation: the 8 variants, and the main model on calendar time, compared on cross-validated
+  fit (LOO-ELPD) and on held-out error (RMSE on the scores released after a training cutoff of
+  January 2025), and the main model's held-out scores against its 80% interval. Its numbers are
+  computed from the fits and kept in `figures/validation.json`; `refresh` recomputes them;
+- qr_paper, qr_code: QR codes to the paper's NeurIPS page and to the repository (only on
+  request, since they need `segno`).
+
+`numbers` prints what the text of `blocks.html` quotes.
 """
 
+import dataclasses
+import importlib
+import itertools
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-import arviz as az
-import matplotlib
+os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
 
-matplotlib.use("Agg")
+import arviz as az  # noqa: E402
+import matplotlib  # noqa: E402
+
+matplotlib.use("Agg")  # files only; the interactive backend rounds figure sizes differently
 import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-from matplotlib import font_manager  # noqa: E402
+from matplotlib.lines import Line2D  # noqa: E402
+from PIL import Image  # noqa: E402
 
-import benchmark_forecasting  # noqa: E402, F401  (loads the package, hence its fit module)
+import benchmark_forecasting as bf  # noqa: E402
+from benchmark_forecasting.config import (  # noqa: E402
+    ALL_MODEL_CONFIGS,
+    DATA_CUTOFF,
+    MAIN_MODEL,
+    MAX_RHAT,
+    MIN_TRAIN_POINTS,
+    RUN_SUFFIX,
+    checked_data_cutoff,
+    cutoff_dir,
+    cutoff_tag,
+    holdout_sampling_for,
+    sampling_for,
+)
+
+evaluate = importlib.import_module("benchmark_forecasting.evaluate")
+fit_mod = importlib.import_module("benchmark_forecasting.fit")
+plotting = importlib.import_module("benchmark_forecasting.plotting")
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
-CUTOFF = "20261001"
-OUTS = ROOT / f"3_outputs/cutoff{CUTOFF}"
 FIG = HERE / "figures"
-
-DATA_CUTOFF = pd.Timestamp("2026-10-01")
-TARGET = pd.Timestamp("2030-01-01")
 PAPER_URL = "https://neurips.cc/virtual/2026/poster/140041"
 CODE_URL = "https://github.com/GPAI-Lab/benchmark-forecasting"
+CUTOFF_DATE = pd.Timestamp(checked_data_cutoff(DATA_CUTOFF))
+TAG = cutoff_tag(CUTOFF_DATE)
+if RUN_SUFFIX:
+    raise SystemExit("Run without BF_JOINT_CLOCK: the poster reads both runs itself.")
+FITS = cutoff_dir(TAG) / "fits"
+FITS_CALENDAR = cutoff_dir(TAG).parent / f"{TAG}_calendar" / "fits"
+# The eight variants of the sensitivity grid, then the main model on calendar time.
+CALENDAR = f"{MAIN_MODEL}, calendar time"
+VARIANTS = dict(ALL_MODEL_CONFIGS)
+VARIANTS[CALENDAR] = dataclasses.replace(ALL_MODEL_CONFIGS[MAIN_MODEL], clock="calendar")
+HOLDOUT_CUTOFF = pd.Timestamp("2025-01-01")  # the paper's temporal holdout
+# A full-data fit whose chains did not mix (r-hat above the package's bound, `MAX_RHAT`) is
+# compared with nothing: the figure lists the variant without numbers.
+TARGET = pd.Timestamp("2030-01-01")
+END = pd.Timestamp("2030-03-01")
 
-# The lab's colours, as in benchmark_forecasting.plotting.PlotStyle.
-NAVY, GOLD, GOLD_DARK = "#0e294c", "#d4af37", "#9a7a16"
-MUTED, SOFT, GRID, PAST = "#5b6876", "#9aa7b6", "#dfe5ec", "#eef2f7"
-
-SECURITY = {"Cyber", "Biology", "Chemistry", "Autonomous SWE"}
-SHORT = {
-    "Trivia & Commonsense QA": "Trivia & commonsense QA",
-    "Core AGI Progress": "AGI progress",
-    "Advanced Language and Writing": "Language & writing",
-    "Domain Specific Questions": "Domain knowledge",
-    "Multimodal Understanding": "Multimodal",
-    "Agentic Computer Use": "Agentic computer use",
-    "General Reasoning": "General reasoning",
-    "Autonomous SWE": "Autonomous SWE & AI R&D",
-}
-LATE_LABELS = {
-    "FrontierMath Erdos": "FrontierMath Erdős",
-    "DeepResearch Bench": "DeepResearch Bench",
-    "CL-bench": "CL-bench",
-}
-
+# The lab's colours, as in benchmark_forecasting.plotting.PlotStyle and poster.css.
+NAVY, GOLD, MUTED, GRID = "#0e294c", "#d4af37", "#5b6876", "#dfe5ec"
+PAPER = "#faf8f3"  # the poster's background, behind a note written over grid lines
 MM = 1 / 25.4  # inches per millimetre
 PT_PER_MM = 72 / 25.4
 
-for _f in Path.home().glob("Library/Fonts/Montserrat-*.ttf"):
-    font_manager.fontManager.addfont(str(_f))
-plt.rcParams.update({
-    "font.family": "sans-serif",
-    "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"],
-    "svg.fonttype": "path",
-    "text.color": NAVY,
-    "axes.edgecolor": NAVY,
-    "figure.facecolor": "none",
-    "axes.facecolor": "none",
-})
-HEAD = {"fontfamily": "Montserrat"}
+# Text is saved as outlines, so the poster's PDF needs none of these fonts.
+plt.rcParams.update({"font.family": "sans-serif",
+                     "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"]})
+
+# The eight categories shown, (file name, category in the data). Top row of the poster: the
+# four that bear on loss of control (AI R&D, autonomous operation, cyber, general autonomy).
+PANELS = [
+    ("swe", "Autonomous SWE"),
+    ("agentic", "Agentic Computer Use"),
+    ("cyber", "Cyber"),
+    ("agi", "Core AGI Progress"),
+    ("biology", "Biology"),
+    ("math", "Mathematics"),
+    ("reasoning", "General Reasoning"),
+    ("domain", "Domain Specific Questions"),
+]
+LEGEND_COLUMNS = 3
+
+# The model's equations on the accelerating clock (`model._clock`): the argument of the curve is
+# k_i times the clock time elapsed since tau_i, the clock's speed exp(gamma y) with y in years
+# since 2025, where it runs at calendar speed.
+EQUATIONS = {
+    "eq_curve": (
+        r"\mu_i(t) = \ell_i + (L_i - \ell_i)\left[1 - (1 - \alpha_i)\,"
+        r"e^{-k_i\,(g(t) - g(\tau_i))}\right]^{\frac{1}{1-\alpha_i}}"
+    ),
+    "eq_clock": (
+        r"g(t) = \frac{e^{\gamma t} - 1}{\gamma},\qquad "
+        r"y_i(t) \sim \mathrm{SkewNormal}\!\left(\mu_i(t),\ \xi_i(t),\ s_i\right)"
+    ),
+}
 
 
-def _save(fig, name: str, folder: Path | None = None) -> None:
-    folder = folder or FIG
+# --------------------------------------------------------------------------------------------
+# Data and fit
+# --------------------------------------------------------------------------------------------
+
+
+def load_data() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Scores up to the cutoff, and their top-3 frontier."""
+    raw = bf.load_dataset()
+    raw = raw[raw["release_date"] <= CUTOFF_DATE].copy()
+    return raw, bf.prepare_dataset(raw, top_n=VARIANTS[MAIN_MODEL].top_n)
+
+
+def fits_dir(name: str) -> Path:
+    return FITS_CALENDAR if name == CALENDAR else FITS
+
+
+def _cached(prepared: pd.DataFrame, cfg, tag: str, samp, folder: Path) -> bool:
+    """Whether `bf.fit` would reload this fit: the file name it builds, token by token."""
+    name = f"{cfg.slug}_{tag}"
+    if samp.target_accept != 0.9:
+        name += f"_ta{round(samp.target_accept * 100)}"
+    if (samp.draws, samp.tune) != (2000, 1000):
+        name += f"_n{samp.draws}t{samp.tune}"
+    if samp.seed != 42:
+        name += f"_s{samp.seed}"
+    if samp.sampler != "pymc":
+        name += f"_{samp.sampler}"
+    return (folder / f"{name}_d{fit_mod.data_fingerprint(prepared)}.nc").exists()
+
+
+def sampling(name: str):
+    """Sampling settings of a variant on the full data."""
+    return sampling_for(VARIANTS[name])
+
+
+def holdout_sampling(name: str):
+    """Sampling settings of a variant's temporal holdout (seed overrides included)."""
+    return holdout_sampling_for(VARIANTS[name], f"{HOLDOUT_CUTOFF:%Y-%m-%d}")
+
+
+def load_fit(data: pd.DataFrame, name: str, *, sample: bool = False):
+    """(idata, model) of a variant on the full data; sampled only when `sample` is set."""
+    cfg = VARIANTS[name]
+    if not sample and not _cached(data, cfg, TAG, sampling(name), fits_dir(name)):
+        raise SystemExit(f"No cached fit of {name} in {fits_dir(name)}: run this script "
+                         "with `fits` (it samples), alone on the machine.")
+    # Loaded even when its chains disagree, so that the figure can say so (`validation_numbers`).
+    return bf.fit(data, cfg, sampling(name), cache_tag=TAG, fits_dir=fits_dir(name),
+                  require_converged=name == MAIN_MODEL)
+
+
+def holdout_cached(raw: pd.DataFrame, name: str) -> bool:
+    """Whether the temporal holdout of a variant is in the cache (its training set names it)."""
+    cfg = VARIANTS[name]
+    train = bf.prepare_dataset(raw.loc[raw["release_date"] < HOLDOUT_CUTOFF], top_n=cfg.top_n)
+    counts = train.groupby("benchmark")["score"].size()
+    train = train.loc[train["benchmark"].isin(counts[counts >= MIN_TRAIN_POINTS].index)]
+    return _cached(train, cfg, f"retro_{HOLDOUT_CUTOFF:%Y%m%d}_min{MIN_TRAIN_POINTS}",
+                   holdout_sampling(name), fits_dir(name))
+
+
+def load_holdout(raw: pd.DataFrame, name: str, *, sample: bool = False):
+    """Temporal holdout of a variant: trained before `HOLDOUT_CUTOFF`, predicting what follows."""
+    cfg = VARIANTS[name]
+    if not sample and not holdout_cached(raw, name):
+        raise SystemExit(f"No cached holdout of {name} in {fits_dir(name)}: run this script "
+                         "with `fits` (it samples), alone on the machine.")
+    return bf.temporal_holdout(raw, cutoff_date=HOLDOUT_CUTOFF, cfg=cfg,
+                               samp=holdout_sampling(name),
+                               min_train_points=MIN_TRAIN_POINTS, fits_dir=fits_dir(name))
+
+
+def sample_missing(raw: pd.DataFrame, data: pd.DataFrame) -> None:
+    for name, cfg in VARIANTS.items():
+        if _cached(data, cfg, TAG, sampling(name), fits_dir(name)):
+            print(f"cached: {name}")
+        else:
+            print(f"sampling: {name}")
+            idata, _ = load_fit(data, name, sample=True)
+            print(f"  done, {bf.n_divergent(idata)} divergent transitions")
+        if holdout_cached(raw, name):
+            print(f"cached: holdout of {name}")
+        else:
+            print(f"sampling: holdout of {name}")
+            held = load_holdout(raw, name, sample=True)
+            print(f"  done, {bf.n_divergent(held)} divergent transitions")
+
+
+def saturation_draws(idata, data: pd.DataFrame, details: pd.DataFrame) -> pd.DataFrame:
+    """Saturation date of every benchmark at every posterior draw, in days since 1970.
+
+    The computation of `evaluate.saturation_dates`, kept per draw so that the share saturated
+    can be followed through time, and checked against that function and against
+    `evaluate.saturated_proportion`.
+    """
+    post = idata.posterior
+    names = [str(b) for b in post["k"].coords["benchmark"].values]
+
+    def stack(name: str) -> np.ndarray:
+        return post[name].stack(sample=("chain", "draw")).transpose("benchmark", "sample").values
+
+    k, tau, alpha = stack("k"), stack("tau"), stack("alpha")
+    z_star = -np.log(np.maximum((1.0 - np.power(0.95, 1.0 - alpha)) / (1.0 - alpha), 1e-300))
+    starts = data.groupby("benchmark")["release_date"].min().reindex(names)
+    t_star = evaluate.crossing_days(post, k, tau, z_star, starts)
+    start_days = starts.to_numpy().astype("datetime64[D]").astype(float)
+    late = _days("2100-01-01")
+    draws = np.clip(np.nan_to_num(start_days[:, None] + t_star, nan=late, posinf=late),
+                    _days("1990-01-01"), late)
+
+    table = details.set_index("benchmark").reindex(names)
+    for q, col in ((10, "sat_lower"), (90, "sat_upper")):
+        got = np.round(np.percentile(draws, q, axis=1)).astype("int64").astype("datetime64[D]")
+        if not (got == table[col].to_numpy().astype("datetime64[D]")).all():
+            raise ValueError(f"{col} of evaluate.saturation_dates not reproduced.")
+    share = (draws <= _days(TARGET)).mean(axis=0)
+    headline = evaluate.saturated_proportion(idata, prepared_frontier=data, target_date=TARGET)
+    if not np.allclose([np.median(share), *np.percentile(share, [10, 90])],
+                       [headline["median"], *headline["ci"]]):
+        raise ValueError("Share saturated by 2030 differs from evaluate.saturated_proportion.")
+    return pd.DataFrame(draws, index=names)
+
+
+def bootstrap_rmse(sq_err: dict[str, np.ndarray], groups: np.ndarray, *, n_boot: int = 10_000,
+                   seed: int = 0) -> dict[str, dict]:
+    """Uncertainty of each variant's held-out RMSE, from a bootstrap over whole benchmarks.
+
+    The held-out scores of one benchmark are strongly dependent, so resampling scores would
+    give intervals far too narrow; benchmarks are resampled instead, each replicate weighting
+    them by how many times they were drawn (as `plotting.calibration_coverage` does). Every
+    variant sees the same replicates, which makes its gap to the main model a paired comparison.
+    """
+    n_groups = groups.max() + 1
+    size = np.bincount(groups, minlength=n_groups).astype(float)
+    rng = np.random.default_rng(seed)
+    weights = rng.multinomial(n_groups, np.full(n_groups, 1.0 / n_groups), size=n_boot)
+    boot = {name: np.sqrt((weights @ np.bincount(groups, weights=sq, minlength=n_groups))
+                          / (weights @ size))
+            for name, sq in sq_err.items()}
+    out = {}
+    for name, draws in boot.items():
+        gap = draws - boot[MAIN_MODEL]
+        out[name] = {
+            "rmse_se": float(draws.std(ddof=1)),
+            "rmse_lower": float(np.quantile(draws, 0.025)),
+            "rmse_upper": float(np.quantile(draws, 0.975)),
+            "rmse_gap_main": float(np.sqrt(sq_err[name].mean())
+                                   - np.sqrt(sq_err[MAIN_MODEL].mean())),
+            "rmse_gap_lower": float(np.quantile(gap, 0.025)),
+            "rmse_gap_upper": float(np.quantile(gap, 0.975)),
+        }
+    return out
+
+
+def validation_numbers(raw: pd.DataFrame, data: pd.DataFrame) -> dict:
+    """Per variant, in calendar time and from the cached fits: the share saturated by 2030 at
+    three thresholds, the cross-validated fit, and the accuracy on the temporal holdout."""
+    out, loos, sq_err, labels = {}, {}, {}, None
+    for name in VARIANTS:
+        idata, _ = load_fit(data, name)
+        rhat = az.rhat(idata.posterior)
+        row = {"divergent": int(bf.n_divergent(idata)),
+               "rhat": max(float(rhat[v].max()) for v in rhat.data_vars)}
+        if round(row["rhat"], 2) > MAX_RHAT:
+            out[name] = row
+            continue
+        row |= {
+            f"t{round(100 * f)}": evaluate.saturated_proportion(
+                idata, prepared_frontier=data, target_date=TARGET, saturation_fraction=f
+            )["median"]
+            for f in (0.90, 0.95, 0.99)
+        }
+        loos[name] = az.loo(idata, var_name="y")
+        row["pareto_k_bad"] = int((loos[name].pareto_k > 0.7).sum())
+        held = load_holdout(raw, name)
+        row["holdout_divergent"] = int(bf.n_divergent(held))
+        y_pred = held.predictions.stack(sample=("chain", "draw"))["y"].to_numpy()
+        y_true = held.predictions["y_true"].to_numpy()
+        lo, hi = np.quantile(y_pred, 0.10, axis=1), np.quantile(y_pred, 0.90, axis=1)
+        tested = held.predictions["benchmark_label"].to_numpy()
+        if labels is None:
+            labels = tested
+        elif not np.array_equal(tested, labels):
+            raise ValueError(f"{name}: the holdout does not test the same scores as the others.")
+        sq_err[name] = (y_pred.mean(axis=1) - y_true) ** 2
+        row.update(
+            n_test=int(len(y_true)), n_test_benchmarks=int(len(np.unique(tested))),
+            rmse=float(bf.point_error(held, metric="RMSE")),
+            crps=float(bf.crps_score(held)),
+            coverage80=float(np.mean((y_true >= lo) & (y_true <= hi))),
+            frac_above_interval=float(np.mean(y_true > hi)),
+            frac_below_interval=float(np.mean(y_true < lo)),
+        )
+        out[name] = row
+    for name, row in bootstrap_rmse(sq_err, pd.factorize(labels)[0]).items():
+        out[name].update(row)
+    ranking = az.compare(loos)
+    for name in loos:
+        out[name].update(
+            elpd=float(ranking.loc[name, "elpd_loo"]),
+            # az.compare gives the distance to the best model; signed here, so worse is negative.
+            elpd_diff=-float(ranking.loc[name, "elpd_diff"]), dse=float(ranking.loc[name, "dse"]),
+            weight=float(ranking.loc[name, "weight"]),
+        )
+    return out
+
+
+# --------------------------------------------------------------------------------------------
+# Helpers
+# --------------------------------------------------------------------------------------------
+
+
+def _save(fig, name: str, folder: Path = FIG) -> None:
+    """SVG for the poster (text as outlines), PNG to look at."""
     folder.mkdir(parents=True, exist_ok=True)
     fig.savefig(folder / f"{name}.svg")
     fig.savefig(folder / f"{name}.png", dpi=60, facecolor="white")
@@ -96,63 +357,6 @@ def _save(fig, name: str, folder: Path | None = None) -> None:
 
 def _days(ts) -> float:
     return float(np.datetime64(pd.Timestamp(ts), "D").astype(int))
-
-
-# --------------------------------------------------------------------------------------------
-# Data
-# --------------------------------------------------------------------------------------------
-
-
-def load_details() -> pd.DataFrame:
-    """Supp. Table 8 of the paper: one row per benchmark, with its saturation date."""
-    path = OUTS / f"sensitivity/benchmark_details_cutoff{CUTOFF}.csv"
-    return pd.read_csv(path, parse_dates=["sat_median", "sat_lower", "sat_upper"])
-
-
-def saturation_draws(details: pd.DataFrame) -> np.ndarray:
-    """Saturation date of every benchmark at every posterior draw, in days since 1970.
-
-    Same computation as `evaluate.saturation_dates` (the Harvey curve reaches 95% of its range
-    at tau + z*/k), kept per draw so that the share saturated can be followed through time.
-    The cache does not hold the benchmarks' first frontier dates, from which tau is counted;
-    they are recovered from the published table, whose `sat_median_days` is that date plus the
-    median crossing time. The result is then checked against the table and the headline.
-    """
-    fit_mod = sys.modules["benchmark_forecasting.fit"]
-    (path,) = (OUTS / "fits").glob(f"harvey_joint_skew_Lobs_Lceil_Lb1_cutoff{CUTOFF}_nutpie_d*.nc")
-    post = fit_mod.widen_idata(az.from_netcdf(path)).posterior
-    if any("clock" in v for v in post.data_vars):
-        raise ValueError("This script assumes calendar time; use evaluate.crossing_days.")
-
-    def stack(name: str) -> np.ndarray:
-        return post[name].stack(sample=("chain", "draw")).transpose("benchmark", "sample").values
-
-    k, tau, alpha = stack("k"), stack("tau"), stack("alpha")
-    z_star = -np.log((1.0 - np.power(0.95, 1.0 - alpha)) / (1.0 - alpha))
-    t_star = tau + z_star / k
-
-    names = [str(b) for b in post["k"].coords["benchmark"].values]
-    table = details.set_index("benchmark").reindex(names)
-    start = table["sat_median_days"].to_numpy() - np.median(t_star, axis=1)
-    if np.abs(start - np.round(start)).max() > 1e-3:
-        raise ValueError("First frontier dates not recovered: the cache is not the table's fit.")
-    draws = np.round(start)[:, None] + t_star
-
-    # The published 80% intervals, to the day, and the published headline.
-    for q, col in ((10, "sat_lower"), (90, "sat_upper")):
-        got = np.round(np.percentile(draws, q, axis=1)).astype("int64").astype("datetime64[D]")
-        if not (got == table[col].to_numpy().astype("datetime64[D]")).all():
-            raise ValueError(f"{col} of the table not reproduced from the cache.")
-    share = (draws <= _days(TARGET)).mean(axis=0)
-    published = json.loads(
-        (OUTS / f"sensitivity/ablation_results_cutoff{CUTOFF}.json").read_text()
-    )["Harvey Joint (skew)"]
-    if not np.allclose(
-        [np.median(share), *np.percentile(share, [10, 90])],
-        [published["median"], *published["ci80"]],
-    ):
-        raise ValueError("Headline share saturated by 2030 not reproduced from the cache.")
-    return pd.DataFrame(draws, index=names)
 
 
 def share_over_time(draws: pd.DataFrame, dates: pd.DatetimeIndex) -> pd.DataFrame:
@@ -165,343 +369,8 @@ def share_over_time(draws: pd.DataFrame, dates: pd.DatetimeIndex) -> pd.DataFram
     return pd.DataFrame(rows, index=dates, columns=["median", "lower", "upper"])
 
 
-# --------------------------------------------------------------------------------------------
-# Hero: share saturated over time, above the timeline by category
-# --------------------------------------------------------------------------------------------
-
-
-def _swarm_levels(x_mm: np.ndarray, diameter: float, max_level: int) -> np.ndarray:
-    """Vertical level of each dot (0, +1, -1, +2, ...) so that dots of a row do not overlap.
-
-    Dots are placed from left to right on the first level whose last dot is far enough; when
-    every level is taken the least crowded one is used, and the dots overlap a little.
-    """
-    order = [0]
-    for i in range(1, max_level + 1):
-        order += [i, -i]
-    last = {lv: -np.inf for lv in order}
-    levels = np.zeros(len(x_mm), dtype=int)
-    for i in np.argsort(x_mm):
-        free = [lv for lv in order if x_mm[i] - last[lv] >= diameter]
-        lv = free[0] if free else min(order, key=lambda v: last[v])
-        levels[i] = lv
-        last[lv] = x_mm[i]
-    return levels
-
-
-def hero(
-    name: str,
-    details: pd.DataFrame,
-    shares: pd.DataFrame,
-    *,
-    width: float,
-    height: float,
-    label_width: float = 152.0,
-    curve_share: float = 0.40,
-    base: float = 24.0,
-) -> None:
-    """The poster's main figure; `width`, `height` and `label_width` in millimetres.
-
-    `base` is the size of the category and tick labels in points; the callouts scale with it.
-    """
-    x0, x1 = pd.Timestamp("2022-01-01"), pd.Timestamp("2030-11-01")
-    right, top, bottom, gap = 6.0, 15.0, 14.0, 7.0
-    plot_w = width - label_width - right
-    plot_h = height - top - bottom - gap
-    h_curve = plot_h * curve_share
-    h_rows = plot_h - h_curve
-
-    fig = plt.figure(figsize=(width * MM, height * MM))
-    ax_c = fig.add_axes([label_width / width, (bottom + h_rows + gap) / height,
-                         plot_w / width, h_curve / height])
-    ax_r = fig.add_axes([label_width / width, bottom / height, plot_w / width, h_rows / height],
-                        sharex=ax_c)
-    mm_per_day = plot_w / (x1 - x0).days
-
-    for ax in (ax_c, ax_r):
-        ax.axvspan(x0, DATA_CUTOFF, color=PAST, zorder=0, lw=0)
-        ax.axvline(DATA_CUTOFF, color=GOLD, lw=3.2, zorder=2)
-        ax.axvline(TARGET, color=NAVY, lw=2.4, ls=(0, (5, 4)), zorder=2)
-        for side in ("top", "right", "left"):
-            ax.spines[side].set_visible(False)
-        ax.grid(axis="x", color=GRID, lw=1.0, zorder=1)
-        ax.set_axisbelow(True)
-        ax.tick_params(length=0)
-
-    # --- Share saturated over time -----------------------------------------------------------
-    past = shares.index <= DATA_CUTOFF
-    future = shares.index >= DATA_CUTOFF
-    ax_c.fill_between(shares.index, 100 * shares.lower, 100 * shares.upper, color=NAVY,
-                      alpha=0.16, lw=0, zorder=3)
-    ax_c.plot(shares.index[past], 100 * shares["median"][past], color=NAVY, lw=4.2, zorder=4,
-              solid_capstyle="round")
-    ax_c.plot(shares.index[future], 100 * shares["median"][future], color=NAVY, lw=4.2,
-              ls=(0, (2.2, 1.6)), zorder=4)
-    ax_c.fill_between(shares.index, 0, 100 * shares["median"], color=NAVY, alpha=0.05, lw=0,
-                      zorder=2)
-    ax_c.set_ylim(0, 118)
-    ax_c.set_yticks([0, 25, 50, 75, 100])
-    ax_c.set_yticklabels(["0%", "", "50%", "", "100%"], fontsize=base * 0.92, color=MUTED)
-    ax_c.grid(axis="y", color=GRID, lw=1.0)
-    ax_c.spines["bottom"].set_visible(False)
-    plt.setp(ax_c.get_xticklabels(), visible=False)
-    fig.text((label_width - 26) / width, (bottom + h_rows + gap + h_curve * 0.50) / height,
-             "Share of the\n98 benchmarks\nsaturated", ha="right", va="center",
-             fontsize=base * 1.08, fontweight="bold", linespacing=1.12)
-
-    def at(ts) -> float:
-        return 100 * float(shares["median"].loc[pd.Timestamp(ts)])
-
-    now, end = at(DATA_CUTOFF), at(TARGET)
-    lo, hi = (100 * float(shares[c].loc[TARGET]) for c in ("lower", "upper"))
-    for ts, val in ((DATA_CUTOFF, now), (TARGET, end)):
-        ax_c.scatter([ts], [val], s=(base * 0.62) ** 2, color="white", edgecolor=NAVY,
-                     linewidth=3.2, zorder=6, clip_on=False)
-    ax_c.annotate(f"{now:.0f}%", (DATA_CUTOFF, now), xytext=(-base * 0.75, base * 0.15),
-                  textcoords="offset points", ha="right", va="bottom", fontsize=base * 1.9,
-                  fontweight="bold", **HEAD)
-    ax_c.annotate("already saturated\nat the data cutoff", (DATA_CUTOFF, now),
-                  xytext=(-base * 5.4, base * 0.35), textcoords="offset points", ha="right",
-                  va="bottom", fontsize=base * 0.92, color=MUTED, linespacing=1.1)
-    ax_c.annotate(f"{end:.0f}%", (TARGET, end), xytext=(-base * 0.9, -base * 0.5),
-                  textcoords="offset points", ha="right", va="top", fontsize=base * 3.3,
-                  fontweight="bold", color=NAVY, **HEAD)
-    ax_c.annotate(f"by 2030\n80% CI: {lo:.0f}–{hi:.0f}%", (TARGET, end),
-                  xytext=(-base * 0.9, -base * 3.75), textcoords="offset points", ha="right",
-                  va="top", fontsize=base * 0.92, color=MUTED, linespacing=1.15)
-
-    for ts in ("2028-01-01", "2029-01-01"):
-        ax_c.scatter([pd.Timestamp(ts)], [at(ts)], s=(base * 0.36) ** 2, color=NAVY, zorder=6)
-        ax_c.annotate(f"{at(ts):.0f}%", (pd.Timestamp(ts), at(ts)), xytext=(0, base * 0.5),
-                      textcoords="offset points", ha="center", va="bottom", fontsize=base,
-                      fontweight="bold", **HEAD)
-
-    y_lab = 1 - (top - 4.5) / height
-    for ts, text, colour in ((DATA_CUTOFF, "Data cutoff · Oct 2026", GOLD_DARK),
-                             (TARGET, "2030", NAVY)):
-        x_fig = (label_width + (ts - x0).days * mm_per_day) / width
-        fig.text(x_fig, y_lab, text, ha="center", va="bottom", fontsize=base * 1.05,
-                 fontweight="bold", color=colour)
-    ax_c.text(DATA_CUTOFF - pd.Timedelta(days=round(4 / mm_per_day)), 111, "OBSERVED",
-              ha="right", va="center", fontsize=base * 0.66, color=MUTED, fontweight="bold")
-    ax_c.text(DATA_CUTOFF + pd.Timedelta(days=round(4 / mm_per_day)), 111, "FORECAST",
-              ha="left", va="center", fontsize=base * 0.66, color=MUTED, fontweight="bold")
-
-    # --- Timeline by category ----------------------------------------------------------------
-    order = details.groupby("category")["sat_median"].max().sort_values().index.tolist()
-    pitch = h_rows / (len(order) + 0.35)
-    dot = min(4.9, pitch * 0.30)  # dot diameter in millimetres
-    step = dot * 1.0 / pitch  # level spacing in row units
-    for i, cat in enumerate(order):
-        sub = details[details.category == cat].sort_values("sat_median")
-        security = cat in SECURITY
-        colour = NAVY if security else SOFT
-        x_mm = (sub.sat_median - x0).dt.days.to_numpy() * mm_per_day
-        levels = _swarm_levels(x_mm, dot * 0.94, max_level=1)
-        ax_r.plot([sub.sat_median.min(), sub.sat_median.max()], [i, i], lw=dot * PT_PER_MM * 2.5,
-                  color=colour, alpha=0.13, solid_capstyle="round", zorder=2)
-        ax_r.scatter(sub.sat_median, i - levels * step, s=(dot * PT_PER_MM) ** 2, color=colour,
-                     edgecolor="white", linewidth=1.1, zorder=4)
-        fig.text((label_width - 5) / width,
-                 (bottom + h_rows - (i + 0.5 + 0.175) * pitch) / height,
-                 f"{SHORT.get(cat, cat)}  ({len(sub)})", ha="right", va="center",
-                 fontsize=base, color=NAVY if security else MUTED,
-                 fontweight="bold" if security else "normal")
-        for (_, row), lv in zip(sub.iterrows(), levels, strict=True):
-            if row.benchmark in LATE_LABELS:
-                ax_r.annotate(LATE_LABELS[row.benchmark], (row.sat_median, i - lv * step),
-                              xytext=(-dot * PT_PER_MM * 0.85, 0), textcoords="offset points",
-                              ha="right", va="center", fontsize=base * 0.8, color=MUTED,
-                              style="italic")
-    ax_r.set_ylim(len(order) - 0.5 + 0.35, -0.5)
-    ax_r.set_yticks([])
-    ax_r.set_xlim(x0, x1)
-    ax_r.xaxis.set_major_locator(mdates.YearLocator())
-    ax_r.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
-    ax_r.tick_params(axis="x", labelsize=base, colors=MUTED, pad=base * 0.3)
-    ax_r.spines["bottom"].set_color("#c5ccd4")
-
-    # Key, in the empty lower-left corner of the timeline.
-    key_x = x0 + pd.Timedelta(days=round(7 / mm_per_day))
-    key_dx = pd.Timedelta(days=round(dot * 1.2 / mm_per_day))
-    rows = [(NAVY, "security-critical category", "bold", NAVY),
-            (SOFT, "other category", "normal", MUTED)]
-    for j, (colour, text, weight, ink) in enumerate(rows):
-        y = len(order) - 2.55 + j * 0.92
-        ax_r.scatter([key_x], [y], s=(dot * PT_PER_MM) ** 2, color=colour, edgecolor="white",
-                     linewidth=1.1, zorder=4)
-        ax_r.text(key_x + key_dx, y, text, ha="left", va="center", fontsize=base * 0.82,
-                  color=ink, fontweight=weight)
-    ax_r.text(key_x - key_dx * 0.45, len(order) - 2.55 + 2 * 0.92 + 0.05,
-              "one dot per benchmark: posterior median\ndate of reaching 95% of its score range",
-              ha="left", va="center", fontsize=base * 0.8, color=MUTED, linespacing=1.15)
-    _save(fig, name)
-
-
-# --------------------------------------------------------------------------------------------
-# Robustness and temporal holdout
-# --------------------------------------------------------------------------------------------
-
-
-def robustness(name: str, *, width: float = 300.0, height: float = 150.0,
-               base: float = 20.0) -> None:
-    """Share saturated by 2030 under the 8 variants and 3 thresholds (Supp. Table 3)."""
-    res = json.loads((OUTS / f"sensitivity/ablation_results_cutoff{CUTOFF}.json").read_text())
-    variants = [
-        ("Harvey Joint (skew)", "Harvey · joint · skew"),
-        ("Harvey Joint (normal)", "Harvey · joint · normal"),
-        ("Harvey Independent (skew)", "Harvey · indep. · skew"),
-        ("Harvey Independent (normal)", "Harvey · indep. · normal"),
-        ("Logistic Joint (skew)", "Logistic · joint · skew"),
-        ("Logistic Joint (normal)", "Logistic · joint · normal"),
-        ("Logistic Independent (skew)", "Logistic · indep. · skew"),
-        ("Logistic Independent (normal)", "Logistic · indep. · normal"),
-    ]
-    left, right, top, bottom = 118.0, 5.0, 17.0, 14.0
-    fig = plt.figure(figsize=(width * MM, height * MM))
-    ax = fig.add_axes([left / width, bottom / height, (width - left - right) / width,
-                       (height - top - bottom) / height])
-    marks = {"t90": ("o", "white", "90%"), "t95": ("o", NAVY, "95%"), "t99": ("D", "white", "99%")}
-    size = (base * 0.62) ** 2
-    lowest = 1.0
-    for i, (key, label) in enumerate(variants):
-        main = i == 0
-        if main:
-            ax.axhspan(i - 0.5, i + 0.5, color=GOLD, alpha=0.20, lw=0, zorder=0)
-        lo, hi = res[key]["t95"]["ci80"]
-        ax.plot([100 * lo, 100 * hi], [i, i], color=NAVY, lw=2.4, zorder=2,
-                solid_capstyle="round")
-        for t, (marker, face, _) in marks.items():
-            value = res[key][t]["median"]
-            lowest = min(lowest, value)
-            ax.scatter([100 * value], [i], s=size * (0.8 if marker == "D" else 1.0),
-                       marker=marker, facecolor=face, edgecolor=NAVY, linewidth=2.2, zorder=3)
-        fig.text((left - 4) / width,
-                 (bottom + (height - top - bottom) * (1 - (i + 0.5) / len(variants))) / height,
-                 label + ("  (main)" if main else ""), ha="right", va="center",
-                 fontsize=base * 0.95, fontweight="bold" if main else "normal",
-                 color=NAVY if main else MUTED)
-    ax.set_ylim(len(variants) - 0.5, -0.5)
-    ax.set_xlim(79, 101.2)
-    ax.set_xticks([80, 85, 90, 95, 100])
-    ax.set_xticklabels(["80%", "", "90%", "", "100%"], fontsize=base * 0.95, color=MUTED)
-    ax.set_yticks([])
-    ax.grid(axis="x", color=GRID, lw=1.0)
-    ax.set_axisbelow(True)
-    ax.tick_params(length=0, pad=base * 0.3)
-    for side in ("top", "right", "left"):
-        ax.spines[side].set_visible(False)
-    ax.spines["bottom"].set_color("#c5ccd4")
-    # Legend above the axes, laid out by hand to stay on one line.
-    y = 1 - 7.0 / height
-    fig.text(4 / width, y, "Saturation threshold", ha="left", va="center", fontsize=base * 0.9,
-             color=MUTED)
-    x = 4 + base * 0.9 * 0.50 * len("Saturation threshold") / PT_PER_MM + 6
-    for t in ("t90", "t95", "t99"):
-        marker, face, text = marks[t]
-        fig.add_artist(plt.Line2D([x / width], [y], marker=marker, markerfacecolor=face,
-                                  markeredgecolor=NAVY, markeredgewidth=2.2,
-                                  markersize=base * (0.52 if marker == "D" else 0.6),
-                                  linestyle="none", transform=fig.transFigure))
-        fig.text((x + 4.5) / width, y, text, ha="left", va="center", fontsize=base * 0.9,
-                 fontweight="bold")
-        x += 27
-    fig.text(1 - right / width, y, "— 80% CI", ha="right", va="center", fontsize=base * 0.9,
-             color=MUTED)
-    print(f"  lowest share over the 24 cells: {100 * lowest:.1f}%")
-    _save(fig, name)
-
-
-def holdout(name: str, *, width: float = 300.0, height: float = 92.0,
-            base: float = 20.0) -> None:
-    """Held-out scores inside, above and below the 80% interval (Supp. Table 6)."""
-    path = OUTS / f"sensitivity/retrodiction_horizons_min5_cutoff{CUTOFF}.csv"
-    table = pd.read_csv(path, parse_dates=["cutoff"]).sort_values("cutoff", ascending=False)
-    left, right, top, bottom = 118.0, 5.0, 15.0, 3.0
-    fig = plt.figure(figsize=(width * MM, height * MM))
-    ax = fig.add_axes([left / width, bottom / height, (width - left - right) / width,
-                       (height - top - bottom) / height])
-    parts = [("below", "#b9c3cf", NAVY), ("inside", NAVY, "white"), ("above", GOLD, NAVY)]
-    for i, row in enumerate(table.itertuples()):
-        widths = {"below": row.frac_below_interval, "above": row.frac_above_interval}
-        widths["inside"] = 1 - widths["below"] - widths["above"]
-        x = 0.0
-        for key, colour, ink in parts:
-            w = 100 * widths[key]
-            ax.barh(i, w, left=x, height=0.62, color=colour, lw=0)
-            if w >= 7:
-                ax.text(x + w / 2, i, f"{w:.0f}%", ha="center", va="center",
-                        fontsize=base * 0.95, fontweight="bold", color=ink)
-            x += w
-        y = (bottom + (height - top - bottom) * (1 - (i + 0.5) / len(table))) / height
-        fig.text((left - 4) / width, y + 3.9 / height, f"Trained before {row.cutoff.year}",
-                 ha="right", va="center", fontsize=base * 0.95, fontweight="bold")
-        fig.text((left - 4) / width, y - 4.3 / height,
-                 f"{row.n_benchmarks} benchmarks · {row.n_test} scores", ha="right",
-                 va="center", fontsize=base * 0.88, color=MUTED)
-    ax.axvline(10, color="white", lw=0)  # keeps the axis from 0 to 100
-    ax.set_xlim(0, 100)
-    ax.set_ylim(len(table) - 0.5, -0.5)
-    ax.axis("off")
-    y = 1 - 6.5 / height
-    x = left
-    for text, colour in (("below", "#b9c3cf"), ("inside the 80% interval", NAVY),
-                         ("above", GOLD)):
-        fig.add_artist(plt.Rectangle((x / width, y - 2.6 / height), 5.2 / width, 5.2 / height,
-                                     color=colour, transform=fig.transFigure, lw=0))
-        fig.text((x + 7.5) / width, y, text, ha="left", va="center", fontsize=base * 0.85,
-                 color=MUTED)
-        x += 7.5 + base * 0.85 * 0.50 * len(text) / PT_PER_MM + 9
-    _save(fig, name)
-
-
-# --------------------------------------------------------------------------------------------
-# Paper figures, equations, QR codes
-# --------------------------------------------------------------------------------------------
-
-
-def paper_figures() -> None:
-    """The paper's vector figures as SVG (glyphs become outlines)."""
-    sources = {
-        "paper_cyber": f"forecasts/forecast_Cyber_en_paper_cutoff{CUTOFF}.pdf",
-        "paper_swe": f"forecasts/forecast_Autonomous_SWE_en_paper_cutoff{CUTOFF}.pdf",
-        "paper_biology": f"forecasts/forecast_Biology_en_paper_cutoff{CUTOFF}.pdf",
-        "paper_agentic": f"forecasts/forecast_Agentic_Computer_Use_en_paper_cutoff{CUTOFF}.pdf",
-        "paper_math": f"forecasts/forecast_Mathematics_en_paper_cutoff{CUTOFF}.pdf",
-        "paper_agi": f"forecasts/forecast_Core_AGI_Progress_en_paper_cutoff{CUTOFF}.pdf",
-        "paper_asymmetry": f"high_level/asymmetry_en_paper_cutoff{CUTOFF}.pdf",
-        "paper_calibration": (
-            f"calibration/calibration_harvey_joint_skew_en_paper_cutoff{CUTOFF}.pdf"
-        ),
-    }
-    FIG.mkdir(exist_ok=True)
-    for name, rel in sources.items():
-        subprocess.run(["pdftocairo", "-svg", str(OUTS / rel), str(FIG / f"{name}.svg")],
-                       check=True)
-    print("converted", len(sources), "paper figures")
-
-
-EQUATIONS = {
-    "eq_curve": (
-        r"\mu_i(t) = \ell_i + (L_i - \ell_i)\left[1 - (1 - \alpha_i)\,"
-        r"e^{-k_i(t - \tau_i)}\right]^{\frac{1}{1-\alpha_i}}"
-    ),
-    "eq_likelihood": (
-        r"y_i(t) \sim \mathrm{SkewNormal}\!\left(\mu_i(t),\ \xi_i(t),\ s_i\right),"
-        r"\qquad s_i \le 0"
-    ),
-    "eq_hierarchy": (
-        r"k_i \sim \mathrm{Gamma}(k_\mu, k_\sigma),\quad "
-        r"L_i \sim \mathrm{Beta}(\mu_L, \sigma_L)\ \text{on}\ [0.75,\,1],\quad "
-        r"\alpha_i,\ \xi_i,\ s_i \sim \text{shared hyperpriors}"
-    ),
-}
-
-
-def equations(items: dict[str, str] | None = None, folder: Path | None = None) -> None:
+def equations(items: dict[str, str], folder: Path = FIG) -> None:
     """Model equations typeset by LaTeX in the lab's navy, as SVG outlines."""
-    items = items or EQUATIONS
-    folder = folder or FIG
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         for name, tex in items.items():
@@ -521,36 +390,376 @@ def equations(items: dict[str, str] | None = None, folder: Path | None = None) -
 
 def qr_codes() -> None:
     """QR codes to the paper's NeurIPS page and to the repository."""
-    try:
-        import segno
-    except ImportError:
-        print("segno not installed: QR codes skipped (uv run --with segno python ...)")
-        return
-    FIG.mkdir(exist_ok=True)
+    import segno  # only here: `uv run --with segno`
+
     for name, url in (("qr_paper", PAPER_URL), ("qr_code", CODE_URL)):
         segno.make(url, error="q").save(str(FIG / f"{name}.svg"), dark=NAVY, light=None,
                                          border=0, xmldecl=False, svgns=True, scale=10)
     print("wrote QR codes")
 
 
+# --------------------------------------------------------------------------------------------
+# One category of trajectories
+# --------------------------------------------------------------------------------------------
+
+
+def panel(name: str, category: str, data: pd.DataFrame, forecast: pd.DataFrame,
+          baselines: pd.DataFrame, style, *, width: float, plot_height: float,
+          legend_rows: int, base: float = 21.0, legend_size: float = 15.5) -> None:
+    """Observed frontier, posterior mean and 80% band of each benchmark of a category.
+
+    Drawn with the package's own helpers, so the curves, colours and baseline markers are the
+    paper's; the legend goes under the axes, in `legend_rows` rows of `LEGEND_COLUMNS` entries,
+    so that panels of one poster row share their height whatever the number of benchmarks.
+    """
+    observed = data.loc[data["category"] == category]
+    preds = forecast.loc[forecast["category"] == category]
+    order = [b for b in plotting._benchmark_plot_order(observed, preds)
+             if (observed["benchmark"].astype(str) == b).any()]
+    if len(order) > legend_rows * LEGEND_COLUMNS:
+        raise ValueError(f"{category}: {len(order)} benchmarks do not fit {legend_rows} rows.")
+    colours = dict(zip(order, itertools.cycle(style.palette)))
+
+    row = legend_size * 1.42 / PT_PER_MM  # legend row pitch in millimetres
+    left, right, top, ticks = 22.0, 8.0, 3.0, 11.5
+    legend_h = legend_rows * row + 1.5
+    height = top + plot_height + ticks + legend_h
+    fig = plt.figure(figsize=(width * MM, height * MM))
+    ax = fig.add_axes([left / width, (legend_h + ticks) / height, (width - left - right) / width,
+                       plot_height / height])
+
+    for bench in order:
+        colour = colours[bench]
+        obs_b = observed.loc[observed["benchmark"] == bench]
+        preds_b = preds.loc[preds["benchmark"] == bench]
+        plotting._plot_datapoints(ax, obs_b, color=colour, size=(base * 0.42) ** 2, alpha=0.45,
+                                  zorder=1)
+        plotting._plot_forecast_with_split_style(
+            ax, preds_b, color=colour,
+            last_observed_date=pd.to_datetime(obs_b["release_date"].max()), label=bench,
+            ci_alpha=0.18, observed_alpha=0.9, forecast_alpha=0.6, linewidth=base * 0.17,
+            dash_style=(5, (3.2, 1.8)), zorder=2,
+        )
+        plotting._plot_baseline_points(
+            ax, baselines.loc[baselines["benchmark"] == bench], preds_b, end_date=TARGET,
+            color=colour, size=(base * 0.95) ** 2, zorder=3,
+            date_offset=style.baseline_date_offset,
+        )
+    ax.axvline(CUTOFF_DATE, color=GOLD, lw=2.4, zorder=0.5)
+
+    # From the year of the category's first score; the axis starts a little before it so that
+    # the first year label does not sit under the 0% of the other axis.
+    first = pd.to_datetime(observed["release_date"].min())
+    x0 = pd.Timestamp(year=max(first.year, 2019), month=1, day=1)
+    span = END.year - x0.year
+    ax.set_xlim(x0 - pd.Timedelta(days=30 * span // 2 + 20), END)
+    ax.xaxis.set_major_locator(mdates.YearLocator(2 if span > 6 else 1))
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    ax.set_ylim(0.0, 1.04)
+    ax.set_yticks([0, 0.25, 0.5, 0.75, 1.0])
+    ax.set_yticklabels(["0%", "", "50%", "", "100%"])
+    ax.tick_params(axis="both", labelsize=base, colors=MUTED, length=0, pad=base * 0.25)
+    ax.grid(True, color=GRID, lw=1.0, alpha=1.0)
+    ax.set_axisbelow(True)
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color("#c5ccd4")
+
+    handles = [Line2D([0], [0], color=colours[b], lw=base * 0.26, solid_capstyle="round")
+               for b in order]
+    labels = [style._legend_label(b).replace("\n", " ") for b in order]
+    legend = fig.legend(
+        handles, labels, loc="upper left", ncol=LEGEND_COLUMNS, mode="expand",
+        bbox_to_anchor=(1.5 / width, 0.0, (width - 3.0) / width, (legend_h - 0.5) / height),
+        fontsize=legend_size, frameon=False, handlelength=1.0, handletextpad=0.45,
+        columnspacing=0.8, labelspacing=0.3, borderpad=0.0, borderaxespad=0.0,
+    )
+    for text in legend.get_texts():
+        text.set_color(NAVY)
+    _save(fig, name, FIG)
+
+
+def thumbnail(category: str, title: str, data: pd.DataFrame, forecast: pd.DataFrame,
+              baselines: pd.DataFrame, style, *, scale: int = 4) -> None:
+    """The thumbnail neurips.cc shows beside the paper: one category of trajectories, as in the
+    paper's figures, at exactly 320 x 256 px (the site's size). Drawn at `scale` times that size,
+    then reduced, so that thin lines keep smooth edges."""
+    fig = plt.figure(figsize=(3.2, 2.56), dpi=100 * scale)
+    fig.patch.set_facecolor(PAPER)
+    ax = fig.add_axes([0.13, 0.11, 0.84, 0.75])
+    ax.set_facecolor(PAPER)
+    observed = data.loc[data["category"] == category]
+    preds = forecast.loc[forecast["category"] == category]
+    order = [b for b in plotting._benchmark_plot_order(observed, preds)
+             if (observed["benchmark"].astype(str) == b).any()]
+    colours = dict(zip(order, itertools.cycle(style.palette)))
+    for bench in order:
+        obs_b = observed.loc[observed["benchmark"] == bench]
+        preds_b = preds.loc[preds["benchmark"] == bench]
+        plotting._plot_datapoints(ax, obs_b, color=colours[bench], size=5, alpha=0.5, zorder=1)
+        plotting._plot_forecast_with_split_style(
+            ax, preds_b, color=colours[bench],
+            last_observed_date=pd.to_datetime(obs_b["release_date"].max()), label=bench,
+            ci_alpha=0.18, observed_alpha=0.95, forecast_alpha=0.7, linewidth=1.3,
+            dash_style=(2, (2.5, 1.4)), zorder=2,
+        )
+        plotting._plot_baseline_points(
+            ax, baselines.loc[baselines["benchmark"] == bench], preds_b, end_date=TARGET,
+            color=colours[bench], size=30, zorder=3, date_offset=style.baseline_date_offset,
+        )
+    ax.axvline(CUTOFF_DATE, color=GOLD, lw=1.6, zorder=0.5)
+    # Starts in May 2021, so that the label of 2022 clears the 0% of the other axis.
+    ax.set_xlim(pd.Timestamp("2021-05-01"), END)
+    ax.xaxis.set_major_locator(mdates.YearLocator(2))
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    ax.set_ylim(0.0, 1.04)
+    ax.set_yticks([0, 0.5, 1.0])
+    ax.set_yticklabels(["0%", "50%", "100%"])
+    ax.tick_params(labelsize=7.5, colors=MUTED, length=0, pad=2)
+    ax.grid(True, color=GRID, lw=0.6)
+    ax.set_axisbelow(True)
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color("#c5ccd4")
+    fig.text(0.03, 0.935, title, ha="left", va="center", fontsize=10.5, fontweight="bold",
+             color=NAVY)
+    path = FIG / "thumbnail.png"
+    fig.savefig(path, dpi=100 * scale, facecolor=PAPER)
+    plt.close(fig)
+    Image.open(path).convert("RGB").resize((320, 256), Image.LANCZOS).save(path, optimize=True)
+    print("wrote thumbnail")
+
+
+# --------------------------------------------------------------------------------------------
+# Validation in one figure
+# --------------------------------------------------------------------------------------------
+
+
+SHORT = {"Harvey": "Harvey", "Logistic": "Logistic", "Joint": "joint", "Independent": "indep.",
+         "(skew)": "skew", "(normal)": "normal"}
+
+
+def label(name: str) -> str:
+    """Row label of a variant: 'Harvey · joint · skew', or the main model without its clock."""
+    if name == CALENDAR:
+        return "same, without the clock"
+    return " · ".join(SHORT[w] for w in name.split())
+
+
+def validation(name: str, numbers: dict, *, width: float, base: float = 23.0) -> None:
+    """The 8 variants on cross-validated fit and held-out error, each with a whisker of one
+    standard error, above the main model's held-out scores against its 80% interval."""
+    # The main model, then its calendar-time version right under it, then the other variants.
+    variants = [MAIN_MODEL, CALENDAR] + [v for v in VARIANTS if v not in (MAIN_MODEL, CALENDAR)]
+    sound = [v for v in variants if "elpd" in numbers[v]]
+    best = max(sound, key=lambda v: numbers[v]["elpd"])
+    left, right, between = 97.0, 5.0, 13.0
+    head, row_h, axis, note_h, gap, key, bar = 17.0, 9.2, 11.5, 7.0, 5.0, 10.0, 12.2
+    rows = len(variants) * row_h
+    height = head + rows + axis + note_h + gap + key + bar + 1.0
+    panel_w = (width - left - right - between) / 2
+    fig = plt.figure(figsize=(width * MM, height * MM))
+    y_axes = (height - head - rows) / height
+
+    def panel(x_mm: float, title: str, note: str):
+        ax = fig.add_axes([x_mm / width, y_axes, panel_w / width, rows / height])
+        fig.text(x_mm / width, 1 - 4.5 / height, title, ha="left", va="center",
+                 fontsize=base * 0.9, fontweight="bold")
+        fig.text(x_mm / width, 1 - 11.5 / height, note, ha="left", va="center",
+                 fontsize=base * 0.76, color=MUTED)
+        ax.set_ylim(len(variants) - 0.5, -0.5)
+        ax.set_yticks([])
+        ax.grid(axis="x", color=GRID, lw=1.0)
+        ax.set_axisbelow(True)
+        ax.tick_params(length=0, pad=base * 0.25, labelsize=base * 0.85, colors=MUTED)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color("#c5ccd4")
+        return ax
+
+    for i, v in enumerate(variants):
+        main = v == MAIN_MODEL
+        y_row = (height - head - (i + 0.5) * row_h) / height
+        fig.text((left - 4) / width, y_row, label(v),
+                 ha="right", va="center", fontsize=base * 0.88,
+                 fontweight="bold" if main else "normal", color=NAVY if main else MUTED)
+        if v not in sound:
+            fig.text((left + 2) / width, y_row, "did not converge on this data", ha="left",
+                     va="center", fontsize=base * 0.8, fontstyle="italic", color=MUTED,
+                     bbox={"facecolor": PAPER, "edgecolor": "none", "pad": 2.0}, zorder=10)
+
+    # --- Cross-validated fit: LOO-ELPD, as a distance to the best variant -------------------
+    ax = panel(left, "Cross-validated fit", "LOO-ELPD, gap to the best")
+    diffs = np.array([numbers[v].get("elpd_diff", np.nan) for v in variants])
+    for i, v in enumerate(variants):
+        colour = GOLD if v == MAIN_MODEL else NAVY
+        if v not in sound:
+            continue
+        if v == best:
+            ax.scatter([0], [i], s=(base * 0.6) ** 2, facecolor=colour, edgecolor=NAVY,
+                       linewidth=2.0, zorder=4, clip_on=False)
+            ax.text(np.nanmin(diffs) * 0.06, i, "best", ha="right", va="center",
+                    fontsize=base * 0.85, fontweight="bold")
+            continue
+        ax.barh(i, diffs[i], height=0.62, color=colour, lw=0, zorder=3)
+        ax.plot([diffs[i] - numbers[v]["dse"], diffs[i] + numbers[v]["dse"]], [i, i],
+                color="#8b97a6", lw=2.2, zorder=4, solid_capstyle="butt")
+        ax.text(diffs[i] - numbers[v]["dse"] + np.nanmin(diffs) * 0.03, i,
+                f"\u2212{-diffs[i]:.0f}",
+                ha="right", va="center", fontsize=base * 0.85, color=NAVY)
+    lowest = np.nanmin(diffs)
+    ax.set_xlim(lowest * 1.42, 0)
+    step = 100 if lowest < -150 else 50
+    ticks = np.arange(0, lowest * 1.42, -step)
+    ax.set_xticks(ticks)
+    ax.set_xticklabels(["0" if t == 0 else f"\u2212{-t:.0f}" for t in ticks])
+
+    # --- Held-out error: RMSE of the posterior predictive mean, in score points -------------
+    year = HOLDOUT_CUTOFF.year
+    ax2 = panel(left + panel_w + between, "Held-out error", f"RMSE in points, {year} holdout")
+    rmse = np.array([100 * numbers[v].get("rmse", np.nan) for v in variants])
+    se = np.array([100 * numbers[v].get("rmse_se", np.nan) for v in variants])
+    reach = np.nanmax(rmse + se)
+    for i, v in enumerate(variants):
+        if v not in sound:
+            continue
+        ax2.barh(i, rmse[i], height=0.62, color=GOLD if v == MAIN_MODEL else NAVY, lw=0,
+                 zorder=3)
+        ax2.plot([rmse[i] - se[i], rmse[i] + se[i]], [i, i], color="#8b97a6", lw=2.2, zorder=4,
+                 solid_capstyle="butt")
+        ax2.text(rmse[i] + se[i] + reach * 0.025, i, f"{rmse[i]:.1f}", ha="left", va="center",
+                 fontsize=base * 0.85, color=NAVY,
+                 fontweight="bold" if v == MAIN_MODEL else "normal")
+    ax2.set_xlim(0, reach * 1.22)
+    ax2.set_xticks(np.arange(0, reach * 1.22, 5))
+    # One line for both panels: the LOO whisker is the standard error of the gap (az.compare's
+    # dse), the RMSE whisker the bootstrap standard error over the held-out benchmarks.
+    # It sits in the label column, clear of both axes' tick labels.
+    fig.text((left - 4) / width, (height - head - rows - axis - note_h / 2) / height,
+             "Whiskers: \u00b1 1 standard error",
+             ha="right", va="center", fontsize=base * 0.76, color=MUTED)
+
+    # --- Held-out scores of the main model against its 80% interval ---------------------------
+    ours = numbers[MAIN_MODEL]
+    ax3 = fig.add_axes([left / width, 1.0 / height, (width - left - right) / width, bar / height])
+    widths = {"below": ours["frac_below_interval"], "above": ours["frac_above_interval"]}
+    widths["inside"] = 1 - widths["below"] - widths["above"]
+    x = 0.0
+    for part, colour, ink in (("below", "#b9c3cf", NAVY), ("inside", NAVY, "white"),
+                              ("above", GOLD, NAVY)):
+        w = 100 * widths[part]
+        ax3.barh(0, w, left=x, height=0.66, color=colour, lw=0)
+        if w >= 5:
+            ax3.text(x + w / 2, 0, f"{w:.0f}%", ha="center", va="center", fontsize=base * 0.9,
+                     fontweight="bold", color=ink)
+        x += w
+    ax3.set_xlim(0, 100)
+    ax3.set_ylim(0.5, -0.5)
+    ax3.axis("off")
+    fig.text((left - 4) / width, (1.0 + bar / 2) / height, f"Trained before {year}", ha="right",
+             va="center", fontsize=base * 0.88, fontweight="bold")
+    y = (1.0 + bar + key / 2) / height
+    fig.text(4 / width, y, "Held-out scores", ha="left", va="center", fontsize=base * 0.9,
+             fontweight="bold")
+    x = left
+    for text, colour in (("below", "#b9c3cf"), ("in our 80% interval", NAVY), ("above", GOLD)):
+        fig.add_artist(plt.Rectangle((x / width, y - 2.5 / height), 5.0 / width, 5.0 / height,
+                                     color=colour, transform=fig.transFigure, lw=0))
+        fig.text((x + 7) / width, y, text, ha="left", va="center", fontsize=base * 0.85,
+                 color=MUTED)
+        x += 7 + base * 0.85 * 0.5 * len(text) / PT_PER_MM + 8
+    print(f"  validation figure: {height:.0f} mm high")
+    _save(fig, name, FIG)
+
+
+# --------------------------------------------------------------------------------------------
+# Numbers quoted in the text
+# --------------------------------------------------------------------------------------------
+
+
+def numbers(idata, data, baselines, details, shares, checks) -> None:
+    post = idata.posterior
+    print(f"benchmarks: {details.shape[0]}, categories: {details.category.nunique()}, "
+          f"frontier points: {len(data)}")
+    for ts in (CUTOFF_DATE, "2028-01-01", "2029-01-01", TARGET):
+        r = shares.loc[pd.Timestamp(ts)]
+        print(f"  share saturated by {pd.Timestamp(ts).date()}: {100 * r['median']:.1f}% "
+              f"[{100 * r['lower']:.1f}, {100 * r['upper']:.1f}]")
+    print(f"  late end of own 80% interval before 2030: "
+          f"{(details.sat_upper < TARGET).sum()} of {len(details)}")
+    alpha_mu = post["alpha_raw_mu"].values.ravel() + 1
+    print(f"  alpha_mu: mean {alpha_mu.mean():.2f}, median {np.median(alpha_mu):.2f}")
+    for cat, sub in details.groupby("category"):
+        last = sub.sort_values("sat_median").tail(2)
+        print(f"  {cat:32s} n={len(sub):2d}  latest: "
+              + "; ".join(f"{r.benchmark} {r.sat_median:%Y-%m-%d}" for r in last.itertuples()))
+    groups = baselines[baselines.benchmark.isin(details.benchmark)]
+    print(f"  benchmarks with a human baseline: {groups.benchmark.nunique()}")
+    if checks is None:
+        return
+    table = pd.DataFrame(checks).T
+    shares = 100 * table[["t90", "t95", "t99"]]
+    print(shares.round(1).to_string())
+    print(f"  lowest cell {shares.min().min():.1f}%, lowest at 95% {shares.t95.min():.1f}%")
+    print(table[["divergent", "rhat", "elpd", "elpd_diff", "dse", "weight", "pareto_k_bad"]]
+          .round(3).to_string())
+    print(table[["holdout_divergent", "n_test", "rmse", "crps", "coverage80",
+                 "frac_above_interval", "frac_below_interval"]].round(4).to_string())
+    print("  held-out RMSE in points, bootstrap over the "
+          f"{int(table.n_test_benchmarks.max())} benchmarks (gap: to the main model, paired)")
+    print((100 * table[["rmse", "rmse_se", "rmse_lower", "rmse_upper", "rmse_gap_main",
+                        "rmse_gap_lower", "rmse_gap_upper"]].astype(float)).round(2).to_string())
+
+
 def main() -> None:
-    details = load_details()
-    draws = saturation_draws(details)
-    dates = pd.date_range("2022-01-01", "2030-11-01", freq="MS")
+    args = set(sys.argv[1:])
+    if "qr" in args:
+        qr_codes()
+        return
+    raw, data = load_data()
+    if "fits" in args:
+        sample_missing(raw, data)
+        return
+    figures = {"panels", "thumbnail", "validation", "equations"}
+    wanted = args & figures or figures
+    idata, model = load_fit(data, MAIN_MODEL)
+    details = evaluate.saturation_dates(idata, prepared_frontier=data)
+    baselines = bf.load_baselines()
+    draws = saturation_draws(idata, data, details)
+    # Monthly, plus the cutoff day itself: the share "already saturated" is read there.
+    dates = pd.date_range("2021-10-01", "2030-07-01", freq="MS").union([CUTOFF_DATE])
     shares = share_over_time(draws, dates)
-    for ts in (DATA_CUTOFF, "2028-01-01", "2029-01-01", TARGET):
-        row = shares.loc[pd.Timestamp(ts)]
-        print(f"  share saturated by {pd.Timestamp(ts).date()}: {100 * row['median']:.1f}% "
-              f"[{100 * row['lower']:.1f}, {100 * row['upper']:.1f}]")
-    hero("hero_center", details, shares, width=672, height=282)
-    hero("hero_wide", details, shares, width=926, height=388, base=28, label_width=178)
-    hero("hero_band", details, shares, width=1344, height=318, base=25, label_width=160,
-         curve_share=0.42)
-    robustness("robustness", width=318, height=124, base=22)
-    holdout("holdout", width=318, height=86, base=22)
-    paper_figures()
-    equations()
-    qr_codes()
+    checks = None
+    if "validation" in wanted:
+        stored = FIG / "validation.json"
+        if "refresh" in args or not stored.exists():
+            FIG.mkdir(parents=True, exist_ok=True)
+            stored.write_text(json.dumps(validation_numbers(raw, data), indent=1))
+        checks = json.loads(stored.read_text())
+    numbers(idata, data, baselines, details, shares, checks)
+    saturated = (draws.to_numpy() <= _days(TARGET)).sum(axis=0)
+    print(f"  benchmarks saturated by {TARGET.date()}: median {np.median(saturated):.0f}, "
+          f"80% interval {np.percentile(saturated, 10):.0f}-{np.percentile(saturated, 90):.0f}, "
+          f"95% interval {np.percentile(saturated, 2.5):.0f}-{np.percentile(saturated, 97.5):.0f}")
+    if "numbers" in args:
+        return
+    style = plotting.PlotStyle(language="en", document_type="paper")
+    plt.rcParams.update({"svg.fonttype": "path", "text.color": NAVY, "axes.edgecolor": NAVY,
+                         "figure.facecolor": "none", "axes.facecolor": "none",
+                         "axes.grid": False})
+    if wanted & {"panels", "thumbnail"}:
+        forecast = bf.generate_forecast(idata, model, prepared_frontier=data, end_date=END,
+                                        n_points=250, ci_level=0.8)
+    if "thumbnail" in wanted:
+        thumbnail("Mathematics", "Mathematics benchmarks", data, forecast, baselines, style)
+    if "panels" in wanted:
+        for i, (name, category) in enumerate(PANELS):
+            panel(f"panel_{name}", category, data, forecast, baselines, style, width=243.5,
+                  plot_height=160, legend_rows=6 if i < 4 else 4)
+    if "validation" in wanted:
+        validation("validation", checks, width=296, base=25.0)
+    if "equations" in wanted:
+        equations(EQUATIONS, folder=FIG)
 
 
 if __name__ == "__main__":
