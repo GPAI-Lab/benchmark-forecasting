@@ -217,8 +217,8 @@ def cutoff_tag(cutoff) -> str:
 
 MAIN_MODEL = "Harvey Joint (skew)"
 # The clock of the joint variants. Against calendar time, the accelerating clock lowers the CRPS
-# of the main model's temporal holdouts by 13 to 19 % at the 2023 to 2026 cutoffs (gamma about
-# 0.2 per year, clearly positive from 2025 on); its full-data LOO gain (+12.7, se 6.2) rests on
+# of the main model's temporal holdouts by 13 to 18 % at the 2023 to 2026 cutoffs (gamma about
+# 0.25 per year, clearly positive from 2025 on); its full-data LOO gain (+12.9, se 7.1) rests on
 # points with Pareto k > 0.7. The environment variable BF_JOINT_CLOCK=calendar runs the whole
 # grid and every analysis on calendar time instead, to compare with the main analysis: its
 # outputs go to `3_outputs/<cutoff>_calendar/` (`RUN_SUFFIX`) and its note figures stay out of

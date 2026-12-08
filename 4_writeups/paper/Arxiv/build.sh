@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Build the arXiv preprint (also the version presented at IASEAI '27). Run from the repository root:
-#   ./4_writeups/paper/Arxiv/build.sh          -> 4_writeups/paper/Arxiv/main_arxiv_final.pdf
-#   ./4_writeups/paper/Arxiv/build.sh bundle   -> also 4_writeups/paper/Arxiv/arxiv_submission.zip
+# Build the arXiv preprint (also the HAL version). Run from the repository root:
+#   ./4_writeups/paper/Arxiv/build.sh             -> 4_writeups/paper/Arxiv/main_arxiv_final.pdf
+#   ./4_writeups/paper/Arxiv/build.sh bundle      -> also 4_writeups/paper/Arxiv/arxiv_submission.zip
+#   ./4_writeups/paper/Arxiv/build.sh v2 [bundle] -> main_arxiv_v2.pdf (accelerating clock, data of
+#                                                    2026-12-02), bundle arxiv_submission_v2.zip
 #
 # Paths inside the source (style file, figures, auto-generated tables, bibliography) are
 # relative to the repository root, so pdflatex runs from there and writes into this folder.
@@ -10,6 +12,12 @@
 set -euo pipefail
 
 JOB="main_arxiv_final"
+ZIP="arxiv_submission.zip"
+if [[ "${1:-}" == "v2" ]]; then
+    JOB="main_arxiv_v2"
+    ZIP="arxiv_submission_v2.zip"
+    shift
+fi
 OUTDIR="./4_writeups/paper/Arxiv"
 SRC="$OUTDIR/$JOB.tex"
 
@@ -49,7 +57,7 @@ if [[ "${1:-}" == "bundle" ]]; then
         mkdir -p "$STAGE/$(dirname "$f")"
         cp "$f" "$STAGE/$f"
     done
-    rm -f "$OUTDIR/arxiv_submission.zip"
-    (cd "$STAGE" && zip -qr - .) > "$OUTDIR/arxiv_submission.zip"
-    echo "Bundle: $OUTDIR/arxiv_submission.zip ($(unzip -l "$OUTDIR/arxiv_submission.zip" | tail -1 | awk '{print $2}') files)"
+    rm -f "$OUTDIR/$ZIP"
+    (cd "$STAGE" && zip -qr - .) > "$OUTDIR/$ZIP"
+    echo "Bundle: $OUTDIR/$ZIP ($(unzip -l "$OUTDIR/$ZIP" | tail -1 | awk '{print $2}') files)"
 fi

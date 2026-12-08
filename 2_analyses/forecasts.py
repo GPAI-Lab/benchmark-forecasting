@@ -239,6 +239,23 @@ plt.show()
 
 print(sat_summary)
 
+# The headline proportion is reported with its 95 % interval (the paper's other intervals are 80 %).
+fig, ax, sat_summary_95 = plotting.plot_saturation_proportion_posterior(
+    idata_forecast,
+    prepared_frontier=data,
+    target_date=SATURATION_TARGET_DATE,
+    saturation_fraction=SATURATION_FRACTION,
+    ci_level=0.95,
+    plot_style=plot_style,
+)
+if SAVEFIGS:
+    fig.savefig(
+        f"{HIGH_LEVEL_DIR}/saturation_ci95_{plot_style.language}_{plot_style.document_type}{CUTOFF_SUFFIX}.{IMG_EXT}",
+        dpi=IMG_DPI,
+        bbox_inches="tight",
+    )
+plt.show()
+
 # %% [markdown]
 # ### Posterior of the asymptotes and of the hyperparameters
 #

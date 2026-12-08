@@ -1,0 +1,863 @@
+% Preprint, arXiv and HAL version of the NeurIPS 2026 position paper, with the accelerating
+% clock of the joint models as main analysis (absent from the NeurIPS version, see the footnote
+% on the title) and the data of the pipeline run of 2026-12-02.
+%
+% Data: benchmark-data-pipeline run 20261202, fitting cutoff 2026-12-02. Figures and the
+% auto-generated tables are read from 3_outputs/cutoff20261202/ (main analysis); the
+% calendar-time numbers quoted for comparison come from 3_outputs/cutoff20261202_calendar/.
+% Build from the repository root with 4_writeups/paper/Arxiv/build.sh v2.
+%
+% Changes against main_arxiv_final.tex are marked with \changed{}; set \showchangestrue
+% below to print them in blue. Deletions are not marked, and the auto-generated tables
+% (\input{3_outputs/...}) are updated without color.
+
+\documentclass[letterpaper]{article}
+
+% Preprint style. One column: the per-benchmark table is a longtable, which twocolumn forbids.
+\usepackage{4_writeups/paper/Arxiv/arxiv}
+
+% Recommended packages
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{subcaption}
+\usepackage{caption}
+\captionsetup[table]{position=top}
+\usepackage{microtype}
+\usepackage{longtable}
+\usepackage{placeins}
+
+% The auto-generated tables wrap their captions in \revised{}; it prints plain text here.
+\newcommand{\revised}[1]{#1}
+
+% Review markup: \changed{} prints in blue what differs from the previous version of the
+% preprint (the NeurIPS camera-ready content), until the changes are validated.
+\newif\ifshowchanges
+\showchangesfalse
+\definecolor{changedcolor}{RGB}{0,70,200}
+\ifshowchanges
+  \DeclareRobustCommand{\changed}[1]{{\color{changedcolor}#1}}
+\else
+  \DeclareRobustCommand{\changed}[1]{#1}
+\fi
+
+% Forecast panel grids: each subcaption sits close to its panel and leaves more room above the
+% next row.
+\newcommand{\forecastpanels}{\captionsetup[subfigure]{skip=0pt,belowskip=10pt}}
+% Height shared by the four panels of the security figure, whose legends differ in width
+\AtBeginDocument{\newlength{\securitypanelheight}\setlength{\securitypanelheight}{0.239\textwidth}}
+
+% URL line breaking
+\usepackage{xurl}
+% hyperref with PDF-safe title
+\usepackage{hyperref}
+\hypersetup{
+  pdftitle={The Window for Preventive Action Before AI Saturates Most Cognitive Benchmarks is Closing},
+  pdfauthor={Jérémy Andréoletti, Antoine Maier, Laura Domenech, Tom David},
+}
+
+% Bibliography (the NeurIPS style loaded natbib itself)
+\usepackage{natbib}
+
+% For algorithms
+\usepackage{algorithm}
+\usepackage{algorithmic}
+
+% Custom commands
+\newcommand{\eg}{\emph{e.g.}}
+\newcommand{\ie}{\emph{i.e.}}
+\newcommand{\etal}{\emph{et al.}}
+
+% Short title for the running header (the full title overlaps "A Preprint")
+\renewcommand{\shorttitle}{The Window Before Saturation of Cognitive Benchmarks is Closing}
+
+% ==============================================================================
+\begin{document}
+
+\title{The Window for Preventive Action Before AI Saturates Most Cognitive Benchmarks is Closing\thanks{\changed{This version differs from the version of this position paper accepted at NeurIPS 2026 in two respects. The data run to December 2, 2026 instead of October 1, 2026 (103 benchmarks instead of 98), and the main model adds a clock shared by all benchmarks, which allows the pace of progress to change over time (Section~\ref{subsec:methodology}). We adopt it because it improves the accuracy (CRPS) of the held-out forecasts at every training cutoff we tested (Appendix~\ref{app:retro_horizons}), as well as the leave-one-out fit on the full data (Appendix~\ref{app:sensitivity}). With the updated data, the NeurIPS model, which runs on calendar time, projects 98.1\% of benchmarks to saturate before 2030 (95\% CI: 95.1--100\%), compared with 100\% (98.1--100\%) with the clock (Supp.\ Table~\ref{tab:sensitivity_full}).}}}
+
+\author{
+  Jérémy Andréoletti\thanks{Corresponding author: \texttt{jeremy.andreoletti@gmail.com}} \quad
+  Antoine Maier \quad
+  Laura Domenech \quad
+  Tom David \\
+  \\
+  General-Purpose AI Policy Lab
+}
+
+\date{}
+
+\maketitle
+
+% ==============================================================================
+\begin{abstract}
+This position paper argues that without coordinated intervention, AI systems will by default saturate most existing cognitive benchmarks by 2030, approaching or exceeding human expert performance across a broad range of measurable tasks.
+Using a joint hierarchical Bayesian model, we forecast frontier performance trajectories across \changed{103} benchmarks spanning reasoning, mathematics, coding, cybersecurity, scientific knowledge, and agentic capabilities. We find that nearly all current benchmarks \changed{are on track to saturate before 2030 (median: all included benchmarks, 95\% CI: 98--100\%), and that progress has been accelerating, by about 28\% per year}. \changed{The result that most benchmarks saturate before 2030} holds for all 8 model variants and three saturation thresholds we tested.
+Security-critical benchmarks (cybersecurity, autonomous AI R\&D, biology, chemistry) saturate earlier still, all before 2028.
+Benchmark saturation is not artificial general intelligence, but these results add to the body of evidence that superhuman performance on cognitive tasks is coming sooner than commonly assumed. Acknowledging that we neither understand nor control the behavior of current general-purpose AI (GPAI) models, this timeline leaves limited runway before irreversible impacts. We outline implications for global governance and international coordination, AI safety research, and evaluation practices.
+\end{abstract}
+
+\keywords{AI progress \and benchmark saturation \and capability forecasting \and AI safety \and AGI}
+
+% ==============================================================================
+\section{Introduction}
+\label{sec:introduction}
+
+The pace at which new benchmarks have been developed over the past five years has only been matched by the speed at which these benchmarks have been climbed by each new generation of General-Purpose AI (GPAI) models (\citet{epoch_ai_ai_2024, bengio_international_2025, aisi_frontier_2025}; Figure~\ref{fig:trajectories_overview}).
+Doctorate-level science questions, competition mathematics and autonomous software engineering tasks, long considered out of reach, are now routinely solved by frontier models.
+Yet expert surveys often place human-level performance on broad cognitive tasks decades away~\citep{grace_when_2018, grace_thousands_2025}, or consider its timing highly uncertain.
+
+\begin{figure*}[t]
+    \centering
+    \forecastpanels
+    \begin{subfigure}[t]{0.48\textwidth}
+ \centering
+ \includegraphics[width=\textwidth]{3_outputs/cutoff20261202/forecasts/forecast_Domain_Specific_Questions_en_paper_cutoff20261202.pdf}
+ \caption{Domain specific questions}
+ \label{fig:tier2_domain}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\textwidth}
+ \centering
+ \includegraphics[width=\textwidth]{3_outputs/cutoff20261202/forecasts/forecast_General_Reasoning_en_paper_cutoff20261202.pdf}
+ \caption{General reasoning}
+ \label{fig:tier2_reasoning}
+    \end{subfigure}
+
+
+    \begin{subfigure}[t]{0.48\textwidth}
+ \centering
+ \includegraphics[width=\textwidth]{3_outputs/cutoff20261202/forecasts/forecast_Mathematics_en_paper_cutoff20261202.pdf}
+ \caption{Mathematics}
+ \label{fig:tier3_math}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\textwidth}
+ \centering
+ \includegraphics[width=\textwidth]{3_outputs/cutoff20261202/forecasts/forecast_Core_AGI_Progress_en_paper_cutoff20261202.pdf}
+ \caption{Core AGI progress}
+ \label{fig:tier3_agi}
+    \end{subfigure}
+
+    \caption{\textbf{Benchmark trajectories across capability categories.} Points show frontier model scores at release; solid lines show posterior mean trajectories; shaded regions indicate 80\% credible intervals. Dashed lines extrapolate to 2030. Human reference points are star-like symbols whose number of branches denotes the expertise level: 3 for average human, 4 for skilled generalist, 5 for domain expert, and 6 for top performer. See more details in Appendix \ref{app:human_baselines}. All categories show rapid progress towards saturation, with several benchmarks already exceeding human expert baselines.}
+    \label{fig:trajectories_overview}
+\end{figure*}
+
+\textbf{Our position: Based on an analysis of \changed{103} benchmark trajectories, we argue that AI systems are on track to saturate most existing cognitive benchmarks by 2030, approaching or exceeding human expert performance across a wide range of cognitive tasks. This projection, which includes security-critical capabilities, leaves a short window for preventive action before irreversible impacts.}
+This is not a prediction that AGI will necessarily arrive by 2030, as the relationship between benchmark performance and general intelligence remains contested~\citep{chollet_measure_2019}. However, it is a call to take seriously the empirical trend that AI is saturating our best evaluations faster than anticipated, and faster than current coordination efforts for global GPAI risk management.
+
+If correct, this timeline leaves little time to develop robust alignment or control techniques, given the current lack of any reliable method for understanding and steering powerful AI systems~\citep{casper_open_2023, bengio_international_2025, maier_take_2025, ngo_alignment_2025}. It also implies an urgency regarding international coordination on AI; the earlier multilateral discussions gain momentum, the more time will be available for countries to converge on a global course of action before GPAI models could start posing irreversible security issues. Even in optimistic safety scenarios, this pace of progress leaves only a few years for institutions to adapt to transformative AI capabilities.
+
+This position therefore chains three claims resting on evidence of decreasing strength.
+\textbf{(C1) Saturation:} frontier models reach 95\% of the score range on nearly all benchmarks in our set before 2030. This is the output of our forecasts, robust to every modeling choice we varied (Appendix~\ref{app:sensitivity}) and validated by temporal holdout (Appendix~\ref{app:retrodiction}).
+\textbf{(C2) Human-expert parity:} saturation implies matching or exceeding domain-expert performance on the measured tasks (42 of our \changed{103} benchmarks carry human baselines, including domain-expert baselines for 21 of them, see Appendix~\ref{app:human_baselines}).
+\textbf{(C3) A short window before large impacts:} reaching that level without reliable means of controlling these systems leaves limited time to act before consequences become hard to reverse. This argument, based on the capabilities involved, is detailed in Section~\ref{subsec:alt_realworld}.
+
+Our contribution is threefold:
+(1) We provide quantitative evidence from \changed{103} benchmarks and 56 human baselines showing convergent saturation trajectories based on a new modeling framework;
+(2) We analyze AI progress specifically in security-critical capability domains;
+(3) We outline implications for researchers and policymakers.
+
+% ==============================================================================
+\section{Evidence: Benchmark Trajectories}
+\label{sec:evidence}
+
+\subsection{Data and Methodology}
+\label{subsec:methodology}
+
+We analyze performance trajectories on \changed{103} benchmarks spanning diverse cognitive capabilities: commonsense reasoning, scientific knowledge, mathematical problem-solving, code generation, cybersecurity, agentic computer use, and multimodal understanding.
+Benchmark scores are sourced from the Epoch AI Benchmark database~\citep{epoch_ai_ai_2024}, including its compilation of cybersecurity results from the UK AI Security Institute\changed{, the US Center for AI Standards and Innovation (CAISI)} and other developers~\citep{chauvin_are_2026}, Scale AI leaderboards~\citep{scale_ai_seal_2025}, evaluations by the RAND Corporation~\citep{dev_toward_2025}, Kaggle Open Benchmarks~\citep{kaggle_kaggle_2026}\changed{,} the Cybench leaderboard~\citep{zhang_cybench_2025}\changed{, a few scores transcribed from public leaderboards and technical reports, and our own runs of Claude models on open question sets (GPQA, LAB-Bench, MMLU-Pro, WMDP, GSM8K and older commonsense benchmarks)}. We exclude benchmarks whose scores cover too small a share of the frontier models of their period, deprecated series, and series with documented quality problems. All included benchmarks are described and cited in Appendix~\ref{app:benchmarks}. To ensure that our projections are based on a well-defined observation window and can be reproduced, we restrict the fitting data to models released up to \changed{December 2, 2026}. \changed{Where a human baseline exists, we plot it next to the projections. Baselines range from average crowdworkers to world-class experts, and their sources are listed in Appendix~\ref{app:human_baselines}.}
+
+\textbf{Terminology.} We use \emph{score} for a published benchmark result and \emph{capability} for the best performance a model can exhibit across elicitation conditions, given this is where tail risks should come from. \emph{Saturation} means reaching 95\% of the range between random chance and the estimated asymptote.
+
+To project future performance, we employ hierarchical Bayesian models which capture the S-shaped trajectories empirically observed in benchmark progress. Our approach introduces \changed{four} methodological improvements over existing AI capability forecasting:
+
+\textbf{(1) Asymmetric growth curves.} We use Harvey curves~\citep{harvey_time_1984} instead of standard logistic functions. Unlike the logistic curve, the Harvey function allows for an asymmetry between the initial acceleration of benchmark progress and its deceleration as scores reach saturation (Figure~\ref{fig:harvey_vs_logistic}). This asymmetry is captured by a shape parameter $\alpha > 1$, which reduces the Harvey curve to a logistic function when $\alpha = 2$. This choice avoids the logistic assumption that performance should accelerate and then decelerate at the same rate. A sensitivity analysis in Appendix~\ref{app:sensitivity} confirms that the main saturation finding is robust to replacing the Harvey curve with a logistic.
+
+\textbf{(2) Hierarchical Bayesian modeling.} Rather than fitting each benchmark independently, we jointly model all \changed{103} benchmarks with shared hyperpriors over growth rates, upper asymptotes, as well as shape\changed{, noise and skewness} parameters. This allows information exchange, as data-rich benchmarks inform projections for newer or more data-sparse benchmarks. The cross-validation (LOO-ELPD) model comparison confirms that joint models achieve better complexity-corrected fits (Supp.\ Table~\ref{tab:loo_comparison}). The main saturation finding is robust to removing the hierarchical structure (Appendix~\ref{app:sensitivity}). Appendix~\ref{app:methodology} gives every prior, and Appendix~\ref{app:inference_intuition} explains what the Bayesian hierarchy does in plain terms. Models are written in PyMC~\citep{abril-pla_pymc_2023} and sampled with the No-U-Turn Sampler (NUTS) as implemented in nutpie.
+
+\textbf{(3) Skewed likelihood at the frontier.} Benchmark scores typically underestimate true model capabilities due to suboptimal prompting, scaffolding, or evaluation conditions (the ``elicitation gap''). They also cannot estimate the capabilities of unreleased models. To mitigate this gap, we model observations at the top-3 frontier with a skew-normal likelihood, allowing scores to fall predominantly below a latent curve that represents the performance frontier.
+We verify that this modeling choice does not inflate our projections. Replacing the skew-normal with a symmetric normal likelihood yields qualitatively similar saturation conclusions~(Appendix~\ref{app:sensitivity}), and moves projected saturation dates later by \changed{3.1} months on average over the other modeling choices (Supp.\ Table~\ref{tab:saturation_shifts}).
+
+\changed{\textbf{(4) A shared clock for the pace of progress.} Fitting trajectories in calendar time assumes that progress on a benchmark keeps the same pace over its lifetime, and the shared prior on growth rates treats a benchmark introduced in 2025 like one introduced in 2021. However, investment, compute and research effort keep growing, and an acceleration common to all benchmarks should be visible in each of them. In the joint models, all curves therefore run on a shared clock $g(t)$ whose speed grows exponentially, $g'(t) = e^{\gamma (t - t_0)}$, with $t - t_0$ in years and $t_0$ January 1, 2025, a reference date at which clock time runs at calendar speed. The acceleration rate $\gamma$ is estimated jointly from all benchmarks, with a prior $\gamma \sim \mathcal N(0, 0.3)$ centered on no acceleration. Its posterior median is 0.25 per year (80\% CI: $[0.20, 0.30]$), which means that the pace of progress increases by about 28\% each year. Compared with calendar time, the clock reduces the held-out CRPS of the main model by 13 to 18\% at every training cutoff from 2023 to 2026 (Appendix~\ref{app:retro_horizons}), and brings saturation dates forward by 1.4 months on average (median 0.5 months). The independent fits stay on calendar time, since a clock shared across benchmarks is excluded.}
+
+Mathematically, for benchmark $i$ at time $t$, the latent frontier capability $\mu_i(t)$ rises from the random-chance floor $\ell_i$ to an inferred asymptote $L_i$ along a Harvey curve~\citep{harvey_time_1984} with growth rate $k_i$, inflection time $\tau_i$ and shape $\alpha_i > 1$\changed{, on the shared clock $g$}, and the observed scores $y_i(t)$ scatter around it:
+\begin{equation}
+\mu_i(t) = \ell_i + (L_i - \ell_i) \left[1 - (1 - \alpha_i) e^{-k_i\changed{[g(t) - g(\tau_i)]}}\right]^{\frac{1}{1-\alpha_i}},
+\qquad
+y_i(t) \sim \text{SkewNormal}\left(\mu_i(t),\, \xi_i(t),\, s_i\right).
+\label{eq:model}
+\end{equation}
+
+\begin{figure*}[t]
+    \begin{minipage}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{3_outputs/cutoff20261202/high_level/asymmetry_en_paper_cutoff20261202.pdf}
+        \captionof{figure}{\textbf{Harvey curves capture asymmetric progress.} Fitted Harvey curves (blue) show more gradual acceleration compared to the logistic (green dashed). Curves are standardized to 50\% at time 0 with growth rate 1. The thick blue curve is the median Harvey trajectory.}
+        \label{fig:harvey_vs_logistic}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{3_outputs/cutoff20261202/high_level/saturation_ci95_en_paper_cutoff20261202.pdf}
+        \captionof{figure}{\textbf{Nearly all benchmarks projected to saturate by 2030.} Posterior distribution of the proportion of benchmarks reaching 95\% of their score range by 2030. The median is \changed{100\% (95\% CI: 98.1--100\%)}, indicating that saturation by 2030 is the default scenario.}
+        \label{fig:saturation_proportion}
+    \end{minipage}
+\end{figure*}
+
+We validate our forecasting methodology through temporal holdout, training on data before January 2025 and evaluating predictions on observed scores from January 2025 to \changed{December 2026}. The joint model and the Harvey curve consistently improve the held-out continuous ranked probability score (CRPS)\changed{, and the skew-normal likelihood improves it in the joint models (CRPS 0.042 against 0.043 for the joint Harvey variants, Supp.\ Table~\ref{tab:cqr_results})}. We keep the skew-normal likelihood for our main model because it gives the best cross-validation fit by a wide margin (Supp.\ Table~\ref{tab:loo_comparison}) and models the elicitation gap explicitly. \changed{On this holdout, the 80\% intervals of the main model cover 81.9\% of the observations. Misses above the interval are nearly twice as frequent as misses below (63 against 34 out of 535 observations), and this imbalance is larger at the 2024 and 2026 cutoffs. The model has thus mostly erred by projecting progress too slowly (Appendix~\ref{app:retro_horizons}).} All uncertainty intervals reported in this paper are Bayesian credible intervals (posterior quantiles). We additionally check, with conformal prediction, how much the intervals calibrated on one set of benchmarks need to be adjusted to reach their nominal coverage on benchmarks held out from calibration (Supp.\ Table~\ref{tab:cqr_results}). See Appendix~\ref{app:methodology} for model specification, Appendix~\ref{app:sensitivity} for the sensitivity analysis, and Appendix~\ref{app:retrodiction} for validation details.
+
+\subsection{Main Finding: Saturation by 2030}
+\label{subsec:saturation}
+
+Our central empirical finding is that \textbf{\changed{nearly all analyzed benchmarks, and all of them at the posterior median,} are projected to reach saturation before 2030} (Figure~\ref{fig:saturation_proportion}), where saturation is defined as achieving 95\% of their score range (between random chance and estimated asymptote). Benchmarks are typically considered saturated well before this point, and the smooth sigmoidal fit spreads the final percentage points over an extended period with no meaningful capability gains. Sensitivity analyses with thresholds of 90\% and 99\% confirm that this choice does not qualitatively affect our conclusions (Appendix~\ref{app:sensitivity}).
+
+This finding is robust across benchmark categories, as shown in Table~\ref{tab:category_summary}, which summarizes the twelve capability categories and projected saturation dates. \changed{All median saturation dates fall before 2029 (Supp.\ Table~\ref{tab:benchmark_details}), the latest being CritPt (May 2028), DeepResearch Bench (July 2028) and CL-bench (September 2028). Even at the upper end of their 80\% credible intervals, 102 of the 103 benchmarks saturate before 2030, CL-bench being the only exception (February 2030).} Mathematics benchmarks, whose expert baselines include a three-time IMO gold medalist at 90\% on MATH and teams of mathematics students and experts solving 35\% of FrontierMath problems in four and a half hours~\citep{hendrycks_measuring_2021,epoch_ai_frontiermath_2025}, are mostly at or near saturation. \changed{By November 2026, frontier models already scored 95\% on FrontierMath Tiers 1--3 and 100\% on Tier 4. All mathematics benchmarks are projected to saturate by the end of 2027, the last being the recent FrontierMath Erd\H{o}s set (October 2027), even though the best score on it so far is only 10\%.}
+
+\input{3_outputs/cutoff20261202/sensitivity/tables/category_summary}
+
+Benchmarks with direct security implications all saturate within the next few years (Figure~\ref{fig:security_critical}). All \changed{seventeen} cybersecurity benchmarks are projected to saturate by \changed{the end of March 2027}, and all fourteen autonomous software engineering and AI R\&D benchmarks by the end of 2027, suggesting that AI systems able to significantly accelerate AI research may emerge within a few years. In agentic computer use, every benchmark but DeepResearch Bench saturates by the end of 2027. Among the dual-use benchmarks, chemistry saturates earliest, by \changed{July 2026} (Supp.\ Figure~\ref{fig:additional_categories}), and biology by \changed{mid-2027}, with frontier models already exceeding the domain-expert baselines (38--83\%) on \changed{ten of the eleven biology and chemistry benchmarks that have one, all but LAB-Bench LitQA2}. How much a saturated benchmark says about real-world capability depends on the domain. A cyber or AI R\&D benchmark asks for an exploit or a code change, which is exactly what an attacker or a research team needs and could use directly. What biology and chemistry benchmarks currently test is knowledge and protocol understanding, but causing harm in these fields also requires materials, a laboratory, tacit skills and a successful execution~\citep{dev_toward_2025}. We therefore do not equate their saturation with providing an operational capability to unskilled actors (though it lowers the knowledge barrier). The four remaining categories are presented in Appendix~\ref{app:results}.
+
+\begin{figure*}[t]
+    \centering
+    \forecastpanels
+    \begin{subfigure}[t]{0.53\textwidth}
+ \centering
+ \includegraphics[height=\securitypanelheight]{3_outputs/cutoff20261202/forecasts/forecast_Cyber_en_paper_cutoff20261202.pdf}
+ \caption{Cybersecurity}
+ \label{fig:security_cyber}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.43\textwidth}
+ \centering
+ \includegraphics[height=\securitypanelheight]{3_outputs/cutoff20261202/forecasts/forecast_Agentic_Computer_Use_en_paper_cutoff20261202.pdf}
+ \caption{Agentic computer use}
+ \label{fig:security_agentic}
+    \end{subfigure}
+
+    
+    \begin{subfigure}[t]{0.54\textwidth}
+ \centering
+ \includegraphics[height=\securitypanelheight]{3_outputs/cutoff20261202/forecasts/forecast_Autonomous_SWE_en_paper_cutoff20261202.pdf}
+ \caption{Autonomous SWE}
+ \label{fig:security_swe}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.43\textwidth}
+ \centering
+ \includegraphics[height=\securitypanelheight]{3_outputs/cutoff20261202/forecasts/forecast_Biology_en_paper_cutoff20261202.pdf}
+ \caption{Biology (dual-use)}
+ \label{fig:security_bio}
+    \end{subfigure}
+
+    \caption{\textbf{Security-critical capability trajectories.} \changed{Benchmarks with direct safety implications progress quickly, and most are projected to saturate by 2027 or 2028. Chemistry, the first of these categories to saturate, appears in Supp.\ Figure~\ref{fig:additional_categories}.} Starred markers indicate human baselines where available. On OSWorld, users unfamiliar with the software achieve 72\%~\citep{xie_osworld_2024}; on biology benchmarks, domain experts range from 38\% (BioLP-bench, laboratory practitioners) to 83\% (GPQA Diamond Biology, in-domain PhDs)~\citep{dev_toward_2025, rein_gpqa_2023}. Graphical conventions are similar to Figure~\ref{fig:trajectories_overview}.}
+    \label{fig:security_critical}
+\end{figure*}
+
+\subsection{Historical Context on Estimating AI Progress}
+\label{subsec:underestimation}
+
+Our projections should be interpreted against a recent pattern of systematic underestimation of AI progress~\citep{kucinskas_assessing_2025}. This contrasts with the earlier history of AI, with periods of excessive optimism about symbolic AI and expert systems, with recurrent failed predictions that human-level AI was fifteen to twenty years away, followed by ``AI winters'' in the 1970s and late 1980s. \changed{Deep learning has gone the other way since around 2012. Its progress has repeatedly outpaced expectations, and since 2020 milestones in language, mathematics and coding have come well before experts expected them~\citep{steinhardt_ai_2022}.}
+For example, AI achieving gold-medal performance at the International Mathematical Olympiad was forecast for around 2030 by both domain and non-domain experts, with only 9\% probability up to 2025, the year it was achieved~\citep{kucinskas_assessing_2025}.
+
+% Our benchmark-based projections align with other indicators of rapid AI progress. Compute invested in frontier training runs continues to grow at approximately 4× annually~\citep{sevilla_compute_2022}. Expert surveys show median timelines for transformative AI shortening with each new poll~\citep{grace_thousands_2025}. Major AI laboratories have publicly stated goals of achieving AGI within this decade. While none of these lines of evidence is definitive individually, their convergence strengthens the case for taking near-term timelines seriously.
+
+% ==============================================================================
+\section{Implications}
+\label{sec:implications}
+
+Our forecasts inform the time remaining before frontier systems match expert performance on most measurable cognitive tasks, but say nothing about which interventions would change that. As we do not provide evidence for the effectiveness of specific policy instruments, we keep our recommendations modest, based mainly on whether the payoff arrives inside the window.
+
+\subsection{For International Coordination}
+\label{subsec:governance}
+
+The main goal of this paper is to ensure decision-makers recognize two points. First, that GPAI capabilities are advancing rapidly, and that closely monitoring frontier progress is important for making informed policy decisions. Second, regarding control and security-critical issues, that the projected trajectory is not inevitable, as it results from investment decisions~\citep{sevilla_can_2024}, compute infrastructure build-out~\citep{epoch_ai_data_2025}, and research priorities~\citep{erdil_algorithmic_2023} that remain subject to collective choice.
+
+Given the projections in this article, the earlier investments are made to build capacity that has to exist in advance, such as monitoring of frontier capabilities, verification mechanisms and evaluation infrastructure, and the earlier multilateral discussions begin, the more options remain viable.
+
+% We note that unilateral action by any single nation is unlikely to alter global trajectories significantly, given the multi-polar distribution of AI research capacity. Effective coordination therefore requires broad participation, particularly among leading AI nations.
+
+\subsection{For AI Safety Research}
+\label{subsec:safety}
+
+The timeline for developing robust AI alignment techniques is short.
+Current approaches to alignment remain nascent. Despite some progress, they still fail to ensure a high level of safety for current AI models, let alone scaling to systems significantly exceeding human capabilities~\citep{amodei_concrete_2016, bengio_international_2025}. Alignment is an open scientific problem, which implies that by default these systems should not be expected to remain under human control~\citep{maier_take_2025, ngo_alignment_2025}.
+
+Given these short timelines, one cannot rely on any single research agenda succeeding, and we are not aware of a current research direction that we would confidently describe as on track to make systems of the projected capability robustly controllable. We therefore recommend a portfolio approach:
+\begin{itemize}
+    \item \textbf{Near-term agendas}: Prioritize research with potential payoffs within 3--5 years, such as technical governance agendas like robust verification mechanisms~\citep{wasil_governing_2024, scher_mechanisms_2024, peigne_zero_2026}.
+    \item \textbf{Alternative architectures}: Fund approaches that do not depend on aligning today's models, such as safe-by-design architectures or formal verification, in case alignment keeps failing in current paradigms~\citep{dalrymple_towards_2024}.
+    \item \textbf{Differential technology development}: Favor research that makes systems safer or strengthens defenses, over research that improves AI capabilities~\citep{sandbrink_differential_2022}.
+\end{itemize}
+
+We strongly underscore, however, that safety research alone cannot guarantee good outcomes if capability development continues regardless of safety progress.
+
+\subsection{For Evaluation Practices}
+\label{subsec:evaluation}
+
+Forecasts, such as those presented in this article, can only be as reliable as the data upon which they are based, and as long as the underlying dynamics driving the pace of progress remain unaltered. We detail below how these two sources of uncertainty could benefit from further research attention from the benchmarking and evaluation communities.
+
+\textbf{Benchmark validity.} Are score gains real capability gains, or the product of optimization, contamination or learning narrowly tailored to the task? The question is an old one, and earlier work already asked for harder benchmarks built on real-world tasks, long-horizon planning and dynamic evaluation protocols~\citep{mazeika_remote_2025, white_livebench_2025}. Our analysis already includes recently developed benchmarks designed to resist gaming, but connecting these scores to real-world impact remains understudied. Risk modeling efforts by~\citet{touzet_role_2025, barrett_toward_2025,murray_methodology_2025} to elicit expert knowledge in order to link capability metrics to potential harms represent a promising direction.
+
+\textbf{AI R\&D acceleration.} To what extent can AI systems automate AI research itself, potentially accelerating the pace of progress beyond current trends? Benchmarks measuring research capabilities (hypothesis generation, experiment design, code optimization) remain at an early stage~\citep{kwa_measuring_2025,ihle_weirdml_2025}. We encourage the development of realistic evaluations for AI R\&D capabilities, as these may provide early warning of acceleration dynamics and improve medium-horizon projections.
+
+% \subsection{For Economic and Social Preparation}
+% \label{subsec:economic}
+
+% Superhuman cognitive AI, even in optimistic scenarios regarding critical security issues, would likely transform labor markets, scientific research, and institutional structures.
+% While economic forecasting is beyond our scope, the timeline we project suggests these transformations may begin within 5-10 years rather than decades.
+
+% ==============================================================================
+\section{Alternative Views}
+\label{sec:alternatives}
+
+\subsection{Benchmarks Can Be Gamed}
+\label{subsec:alt_contamination}
+
+\textbf{Objection:} Benchmark progress may reflect contamination (training on test data), reward-hacking on poorly designed tasks, and/or benchmark optimization (prompt engineering, fine-tuning on similar tasks, tuning scaffolds to evaluation formats) by AI companies incentivized to showcase impressive results with each new model release~\citep{robison_meta_2025}. Contamination in particular is a well-documented concern:~\citet{balloccu_leak_2024} show that several widely used benchmarks have appeared in training corpora. If contamination and benchmark hacking inflate scores, especially for older benchmarks with longer exposure to training pipelines, then our hierarchical model could propagate these inflated trajectories to newer, less contaminated benchmarks.
+
+\textbf{Response:} We acknowledge these concerns but note several mitigating factors: (1) The saturation trends presented in this article are consistent across \changed{103} benchmarks from four main sources (Epoch AI, Scale AI, RAND, Kaggle). (2) These benchmarks are either run internally by these organizations or sourced from carefully selected benchmark developers~\citep{epoch_ai_ai_2024} to limit contamination. (3) Many benchmarks saturate below 100\%, which is consistent with labeling errors but inconsistent with wholesale answer memorization. (4) Newer benchmarks designed specifically to resist gaming (ARC-AGI, Remote Labor Index) show similar trajectory patterns~\citep{chollet_measure_2019,mazeika_remote_2025}. (5) Some benchmarks are never publicly released, such as the UK AI Security Institute's capture-the-flag suites and cyber ranges, which rules out direct contamination. Each benchmark can be criticized, but the same pattern appears across many independently maintained benchmarks. Furthermore, fitting each benchmark independently (without hierarchical pooling) yields similar conclusions (Supp.\ Table~\ref{tab:sensitivity_full}, $\geq \changed{93}\%$ of benchmarks saturated by 2030 for all 8 model variants) with worse cross-validation fit (Supp.\ Table~\ref{tab:loo_comparison}), suggesting that cross-benchmark information sharing does not artificially inflate projections for newer benchmarks.
+
+\subsection{Progress May Plateau}
+\label{subsec:alt_plateau}
+
+\textbf{Objection:} Scaling may hit diminishing returns.
+Data constraints, compute costs, or algorithmic limitations could slow progress before current or future benchmarks saturate. Concerns about a ``data wall'' (exhaustion of high-quality training data), plateauing returns from simply increasing compute (either for pre-training, post-training or inference scaling, see~\citet{ord_inference_2025}), and the rising costs of frontier training runs all suggest that the current pace of improvement may not be sustainable. Each new scaling paradigm may buy time but may itself face diminishing returns.
+
+\textbf{Response:} This is possible, and our projections carry substantial uncertainty.
+However, (1) predicted slowdowns in the past decade have repeatedly failed to materialize, (2) new scaling paradigms (reasoning models, inference-time compute) continue to unlock progress, as the accelerating absolute investment in AI compute and research currently compensates for diminishing returns, and (3) looking at each potential bottleneck individually, scaling seems to be on track to continue until at least the end of the decade~\citep{sevilla_can_2024}\changed{, and (4) the shared clock of our model, whose prior is centered on a constant pace and could have detected a slowdown, instead finds that the pace of progress grew by about 28\% per year over the observation period}.
+
+\subsection{Benchmarks Do Not Measure General Intelligence}
+\label{subsec:alt_benchmarks}
+
+\textbf{Objection:} Benchmark saturation does not imply human-level intelligence.
+Models may reach high scores through pattern matching, heuristics or memorization, without real understanding. This concern is long-standing in AI evaluation~\citep{chollet_measure_2019}, given that a high score may come from optimization on a narrow task rather than from the flexible reasoning that humans transfer from one task to another. A model that solves FrontierMath problems may do so through learned solution templates rather than on-the-fly reasoning, as the impressive math skills of recent AI models seem to rely more on their extensive knowledge of the literature and of known techniques than on reasoning depth. Correspondingly, AI progress is ``jagged'', superhuman on some tasks yet subhuman on others. This heterogeneity could persist, preventing AGI-like systems that could reliably replace full human jobs or achieve their goals autonomously far outside of their training distribution. More generally, the field has repeatedly designated tests to measure machine intelligence, seen them passed, and moved the goalposts. Machines now pass unrestricted imitation games of the kind Turing described~\citep{turing_computing_1950} and no discontinuity followed, so the benchmarks studied here may be the same mistake.
+
+\textbf{Response:} Benchmark performance is indeed an imperfect proxy for general intelligence; this is why we frame our position around ``measurable cognitive tasks'' rather than AGI.
+However, (1) many recent benchmarks specifically target capabilities thought to require flexible and general reasoning~\citep{arc_prize_arc-agi-2_2025, wang_enigmaeval_2025} or the ability to handle real-world under-specified tasks~\citep{mazeika_remote_2025}, (2) as gaps are progressively closing, the breadth of saturation across diverse tasks becomes more and more difficult to explain by narrow optimization alone, and (3) if AI reaches superhuman performance on AI R\&D itself, even if it is short of general intelligence, remaining gaps may close rapidly through models able to accelerate their own development.
+
+Lastly, from a practical standpoint, systems that exceed human performance on most measurable cognitive tasks could start to have irreversible global impacts regardless of whether they possess true general intelligence. Nevertheless, we acknowledge that this is a crux and a significant source of uncertainty in predicting the consequences of benchmark saturation.
+
+\subsection{Benchmark Saturation and Superhuman Scores Do Not Entail Irreversible Global Impacts}
+\label{subsec:alt_realworld}
+
+\textbf{Objection:} First, benchmark saturation reflects an intrinsic property of the benchmarks' construction based on a fixed set of tasks. So even saturating all existing benchmarks and exceeding expert performance may not translate to real-world transformative capabilities. One reason is that as our analysis is limited to cognitive tasks evaluated on online benchmarks, it does not cover embodied or social capabilities which may remain bottlenecks for real-world impact. AI systems have matched or exceeded radiologist performance on medical imaging benchmarks for years, yet the demand for radiologists is greater than ever. 
+Second, even with these wider capabilities unlocked, numerous frictions and regulatory constraints will likely delay their deployment in society.
+Finally, humans have always created tools that exceed their own capabilities in specific domains. Computers can process information much faster, and planes travel at superhuman speeds. AI is the latest such technology, and what its development warrants is proportionate regulation (as for the aviation industry).
+
+\textbf{Response:} We agree that benchmark saturation is a necessary but not sufficient condition for irreversible real-world impact, and address each argument in turn.
+On the significance of benchmark saturation: the benchmarks in this article do have ceilings, so their eventual saturation is indeed expected. However, the \emph{speed} of saturation is informative. Several benchmarks in our set were designed to resist rapid saturation (FrontierMath, \changed{the HLE Diamond subset of Humanity's Last Exam}, the ARC-AGI series). That most of these benchmarks could be approaching saturation before 2028, with teams of experts on FrontierMath already well below the latest AI models, would have been considered a very optimistic prediction a few years ago. Furthermore, the benchmarks most relevant to our security argument (cybersecurity, AI R\&D automation) do not require embodiment to translate into real-world impact.
+On deployment frictions: these are real for many beneficial applications (regulatory approval, barriers to adoption, etc.), but they are greatly reduced both for AI companies deploying AI R\&D capabilities internally and for adversarial actors. Our security concerns primarily target these faster pathways.
+On the tools analogy: the comparison to calculators or planes understates three properties that frontier AI systems are currently acquiring and that have not been combined before. These are (a) general performance across dozens of cognitive domains, (b) autonomous agentic operation, and (c) the potential to accelerate their own development. We believe that this combination, paired with the current absence of reliable control methods, distinguishes frontier AI from prior technologies.
+
+More broadly, the aim of our paper is to provide evidence on the size of the window for preventive action. The consequences of saturating cybersecurity, biology, chemistry, AI R\&D and remote work benchmarks are uncertain, but we note that this progress is for the most part irreversible (more so when considering the fast following of open-source models). So waiting for the gap between benchmarks and real-world impact to resolve means allowing this window for collective action to close.
+
+\subsection{What Would Change Our Mind}
+\label{subsec:change_mind}
+
+Several developments would substantially weaken our position. The clearest would be benchmark progress stalling for more than two years on several hard benchmarks, or evidence that current architectures hit fundamental limits on the capabilities needed to automate expert-level AI R\&D. Our argument would also lose much of its force if benchmark performance were shown to diverge systematically from real-world task performance, for instance through a stall of the recent progress on the Remote Labor Index~\citep{mazeika_remote_2025}, where the best score is \changed{41\% in November 2026}, or the absence of any noticeable effect of AI automation on U.S.\ economic growth by 2030.
+
+% ==============================================================================
+\section{Limitations}
+\label{sec:limitations}
+
+\textbf{Extrapolation uncertainty.} All forecasting involves extrapolation.
+Our Bayesian approach quantifies some sources of uncertainty, but it does not explicitly integrate the many known and unknown factors that may disrupt future trajectories in either direction (scaling bottlenecks, algorithmic breakthroughs, AI R\&D automation, geopolitical conflicts, international agreements, etc.). \changed{The shared clock allows the pace of progress to change, but only at a constant exponential rate estimated from past data, which our forecasts extend to 2030. If the acceleration stopped, saturation would come later than projected, although 98.1\% of benchmarks still saturate before 2030 on calendar time (Supp.\ Table~\ref{tab:sensitivity_full}). The model also cannot represent a discontinuity where automated research would suddenly raise growth rates.}
+
+
+\textbf{Interval width at long horizons.} Our credible intervals \changed{can} understate uncertainty. \changed{Coverage of the nominal 80\% interval ranges from 70\% to 91\% across our four training cutoffs. It falls below nominal at the 2024 and 2026 cutoffs (73\% and 70\%), where most misses lie above the interval because the model underestimated the recent pace of AI progress}; on the benchmarks that weigh most in our set it has therefore erred by projecting saturation too late rather than too early (Appendix~\ref{app:retro_horizons}).
+
+\textbf{Elicitation gap.} Benchmark scores underestimate latent model capabilities due to suboptimal prompting, scaffolding, evaluation conditions, or even sandbagging (i.e., strategic underperformance, see~\citet{van_der_weij_ai_2025}). Our skewed likelihood model partially addresses this issue by inferring a latent frontier capability mostly above the observed top-3 scores. Nonetheless, if substantial capabilities remain hidden due to inadequate evaluation protocols or secrecy in AI development, our projections would be conservative. The true trajectory could thus be faster than our estimates suggest.
+
+\textbf{Modeling extensions.} Several extensions could improve forecast accuracy: (1) incorporating compute scaling as a predictor, linking benchmark progress to training resources~\citep{kaplan_scaling_2020,ruan_observational_2024}; (2) modeling latent capability dimensions that manifest across multiple benchmarks~\citep{burnell_revealing_2023, kipnis_metabench_2025, ho_rosetta_2025,polo_sloth_2025,pimpale_forecasting_2025}; (3) integrating information about model architectures and training approaches. We chose a simpler model to maintain interpretability, but richer models may become feasible as more data accumulates.
+
+\textbf{Scope of analysis.} Our analysis is limited to cognitive tasks evaluable through benchmarks. Embodiment, physical manipulation, and social interactions may remain critical bottlenecks for real-world impact even if cognitive benchmarks saturate. The link between benchmark saturation and transformative real-world capability remains an open question.
+
+\textbf{Benchmark evolution.} Our analysis covers only existing benchmarks, and harder task sets are continuously being developed. However, in many domains, frontier models already match or exceed expert human performance, raising questions about how much headroom remains. Designing ``superhuman'' evaluations requires either (1) tasks where ground truth is verifiable without human judgment (e.g., mathematical proofs, code execution), or (2) aggregating across many human experts~\citep{phan_humanitys_2025}. Some benchmarks already approximate this standard by comparing AI to real-world human task completion. A potential next step to forecast AI progress beyond current benchmarks is to extrapolate higher-level properties of the evaluation tasks (e.g., human-equivalent time horizon, see~\citet{kwa_measuring_2025}, or task difficulty level, see~\citet{zhou_general_2026}).
+
+% ==============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We have argued that the current AI development trajectory leads to the saturation of most existing cognitive benchmarks by 2030, approaching or exceeding human expert performance across a broad range of measurable cognitive tasks. Given the state of our understanding of and control over these systems, the cost of inaction could be severe. This trajectory is not inevitable, as it results from choices that can still be influenced through coordinated action, but the window is closing rapidly.
+
+We call on the ML community and institutional actors to engage with this possibility and act accordingly: differentially accelerating safety research, monitoring critical AI capabilities, and developing verification mechanisms as part of a global effort to provide security guarantees commensurate with the possibility of superhuman AIs in the coming years.
+
+\section*{Reproducibility Statement}
+
+Benchmark data are publicly available from Epoch AI~\citep{epoch_ai_ai_2024}, Scale AI~\citep{scale_ai_seal_2025}, RAND~\citep{dev_toward_2025}, Kaggle Open Benchmarks~\citep{kaggle_kaggle_2026} and the Cybench leaderboard~\citep{zhang_cybench_2025}. Epoch AI's benchmark data are licensed under CC~BY~4.0, and the results it compiles from third parties keep their original terms; the Kaggle Open Benchmarks boards are released under Apache~2.0; scores from the RAND report are reproduced for non-commercial research under RAND's terms, and those from the Scale AI SEAL leaderboards and the Cybench leaderboard, which carry no open license, are reproduced as attributed factual results\changed{; our own runs are released with the curated scores}.\footnote{\changed{The repository's \texttt{NOTICE.md} lists the terms and attribution of each source. We release our own code and outputs under CC~BY~4.0, which does not cover the upstream scores.}} The curated scores used here (data cutoff \changed{December 2, 2026}), together with the code for model fitting and visualization, are available at \url{https://github.com/General-Purpose-AI-Policy-Lab/benchmark-forecasting}.
+
+\section*{Acknowledgments}
+
+We thank the anonymous reviewers for their comments, which substantially improved this paper.
+This work was supported by the Direction g\'en\'erale des relations internationales et de la strat\'egie (DGRIS) of the French Ministry of the Armed Forces and Veterans, through its 2026 grant programme for strategic research. The authors declare no competing interests.
+
+% ==============================================================================
+\bibliographystyle{4_writeups/paper/plainnat_trunc}
+\bibliography{4_writeups/paper/Benchmark_forecasting}
+
+% ==============================================================================
+\appendix
+\section{Methodological Details}
+\label{app:methodology}
+
+\subsection{Growth Curve Specification}
+
+We write $y_i(t)$ for the score observed on benchmark $i$ at time $t$, counted in days since the benchmark's first observation. The latent frontier performance follows a shifted sigmoid:
+$$\mu_i(t) = \ell_i + (L_i - \ell_i) \cdot \sigma_i(t),$$
+\changed{where $\ell_i \in [0, 1]$ is the lower bound of benchmark $i$, the score expected from random guessing. It comes from the answer format, a published chance baseline or the scoring rule, and is 0 for free-response, agentic and rubric-graded benchmarks, on which guessing scores nothing (Appendix~\ref{app:lower_bounds}). The upper asymptote $L_i \in [L_{\min}, 1]$, with $L_{\min} = 0.75$, is inferred by the model (see below).}
+
+\paragraph{Harvey function.} The Harvey curve generalizes the logistic with a shape parameter $\alpha_i > 1$:
+$$\sigma_i^{\text{Harvey}}(t) = \left[1 - (1 - \alpha_i) \exp(-k_i(t - \tau_i))\right]^{\frac{1}{1-\alpha_i}},$$
+where $k_i > 0$ is the growth rate and $\tau_i$ the inflection time. The larger $\alpha_i$, the more gradual the acceleration and the faster the final approach to the asymptote. With $\alpha_i = 2$, the Harvey function is the standard logistic.
+
+\paragraph{Logistic function.} For comparison, we also fit the standard logistic:
+$$\sigma_i^{\text{Logistic}}(t) = \frac{1}{1 + \exp(-k_i(t - \tau_i))}.$$
+
+\changed{\paragraph{Shared clock.} In the joint models, both functions run on clock time instead of calendar time, so that $t - \tau_i$ becomes $g(t) - g(\tau_i)$, with
+$$g(t) = 365.25\,\frac{e^{\gamma y(t)} - 1}{\gamma}, \qquad y(t) = \frac{t_i^{\text{first}} + t - t_0}{365.25},$$
+where $t_i^{\text{first}}$ is the date of the benchmark's first observation, $t$ and $g(t)$ are in days, $y(t)$ is the calendar time in years since $t_0 =$ January 1, 2025, and $\gamma$ is the acceleration rate per year. The speed of the clock, $g'(t) = e^{\gamma y(t)}$, equals 1 at $t_0$, so $k_i$ is a growth rate per calendar day at that date, and $g(t)$ reduces to calendar time when $\gamma = 0$. The prior $\gamma \sim \mathcal N(0, 0.3)$ is centered on calendar time and lets the speed change by a factor $e^{\pm 0.6}$ over two years at one standard deviation. The clock is shared by all benchmarks, so it is absent from the independent variants, which run on calendar time.}
+
+\subsection{Observation Model}
+
+Observations follow a skew-normal distribution with heteroskedastic noise:
+$$y_i(t) \sim \text{SkewNormal}(\mu_i(t), \xi_i(t), s_i),$$
+where $s_i \leq 0$ is a skewness parameter allowing scores to fall predominantly below the latent curve.
+
+The noise scale $\xi_i(t)$ is heteroskedastic and Beta-shaped over $[\ell_i, L_i]$:
+$$\xi_i(t) = \xi_0 + \xi_i^{\text{base}} \cdot \frac{\sqrt{(\mu_i(t) - \ell_i)(L_i - \mu_i(t))}}{(L_i - \ell_i)/2},$$
+with $\xi_0 = 0.01$ fixed. This yields maximal variance at mid-range and minimal variance near the bounds.
+
+\subsection{Hierarchical Structure}
+
+The joint model places shared hyperpriors across benchmarks:
+
+\paragraph{Upper asymptote.} $L_i = L_{\min} + (1 - L_{\min}) \cdot L_i^{\text{raw}}$, with $L_{\min} = 0.75$ and $L_i^{\text{raw}} \sim \text{Beta}(\mu_L, \sigma_L)$, and hyperpriors $\mu_L \sim \text{Beta}\left(\text{mean} = \frac{0.96 - L_\text{min}}{1 - L_\text{min}}, \text{sd} = \frac{0.02}{1 - L_\text{min}}\right)$ and $\sigma_L \sim \text{Half-}\mathcal N\left(\text{sd}=\frac{0.02}{1 - L_\text{min}}\right)$, truncated at $\sigma_L \leq (1-\mu_L)\sqrt{\mu_L/(2-\mu_L)}$ so that the second shape parameter of the Beta stays at or above 1. Below that value the density of $L_i$ diverges at 1, which would put a spike of prior and posterior mass on perfect scores. On the scale of $L_i$, the hyperprior on the population mean $L_{\min} + (1 - L_{\min})\,\mu_L$ is thus centered on 0.96 with standard deviation 0.02. \changed{The data impose two further constraints. A frontier cannot plateau below a level it has already reached, so we first cut off the Beta of each benchmark below its best observed performance, whether a human baseline or a model score. We do this with an interval transform on the draw, so that $\mu_L$ and $\sigma_L$ still describe the asymptotes themselves.} Second, $L_i$ is pinned at 1 for the \changed{21} benchmarks whose tasks are all known to be solvable (ARC-AGI, ARC-AGI-2, EBR-bench, VPCT, \changed{SpireClimb,} Cybench, \changed{InterCode-CTF, NL2Bash, OTIS Mock AIME 2024--2025, ProofBench,} the two FrontierMath v2 sets\changed{,} the six UK AI Security Institute capture-the-flag suites and cyber ranges\changed{, and CAISI's Cybench, CTF-Archive and CTF-Archive-Diamond}), and the floor pins it at 1 for \changed{Fiction.LiveBench, on which} a score of 100\% has already been recorded.
+
+\paragraph{Growth rate.} $k_i \sim \mathcal G(k_{\mu}, k_{\sigma})$, with $k_{\mu} \sim \mathcal G(\text{mean}=0.005, \text{sd}=0.002)$ and $k_{\sigma} \sim \text{Half-}\mathcal N(\text{sd}=0.005)$.
+
+\paragraph{Inflection time.} $\tau_i \sim \text{Gumbel}(\hat{\tau}_i, \beta)$, where $\hat{\tau}_i$ is the empirical midpoint of benchmark $i$'s observed time range and $\beta = 730$ days (2 years). The right-skewed Gumbel prior reflects that for unsaturated benchmarks, the inflection point likely lies beyond observed data.
+
+\paragraph{Noise.} $\xi_i^{\text{base}} \sim \mathcal G(\xi^{\text{base}}_{\mu}, \xi^{\text{base}}_{\sigma})$, with hyperpriors $\xi^{\text{base}}_{\mu} \sim \mathcal G(\text{mean} = 0.05 + \frac{N}{50}, \text{sd} = 0.02)$ and $\xi^{\text{base}}_{\sigma} \sim \text{Half-}\mathcal N(\text{sd}=0.05)$, where $N$ corresponds to the top-$N$ frontier of scores considered ($N=3$ in this paper).
+
+\paragraph{Skewness.} $s_i \sim \text{Truncated-}\mathcal N(s_\mu, s_\sigma, -\infty, 0)$, with hyperpriors $s_\mu \sim \mathcal N(\text{mean} = -2 - \frac{N}{2}, \text{sd} = 0.5)$ and $s_\sigma \sim \text{Half-}\mathcal N(\text{sd}=1.0)$.
+
+\paragraph{Harvey shape.} $\alpha_i = 1 + \alpha_i^{\text{raw}}$, with $\alpha_i^{\text{raw}} \sim \mathcal G(\alpha^{\text{raw}}_{\mu}, \alpha^{\text{raw}}_{\sigma})$, ensuring $\alpha_i > 1$, and hyperpriors $\alpha^{\text{raw}}_{\mu} \sim \mathcal G(\text{mean}=1.5, \text{sd}=0.5)$ and $\alpha^{\text{raw}}_{\sigma} \sim \text{Half-}\mathcal N(\text{sd}=0.5)$.
+
+\subsection{Inference}
+
+Each model family enters a benchmark once per release day, with its best score across sizes and settings, and we track the top-3 frontier scores per benchmark at each point in time to reduce noise from suboptimal evaluations. Models are written in PyMC~\citep{abril-pla_pymc_2023} and sampled with the No-U-Turn Sampler as compiled by nutpie (4 chains of 2000 posterior samples after 1000 warmup iterations at target acceptance 0.9; one draw in four is kept, so 2000 posterior draws per fit). In the independent variants, each benchmark's hyperparameters have a single member and stay at their prior, so we integrate them out by quadrature rather than sample them\changed{. The resulting marginal prior on the growth rate has a heavy left tail, where a chain can get stuck near $k_i = 0$. These variants therefore sample $k_i$ in the quantile coordinate of that prior, $k_i = F^{-1}(\Phi(z_i))$ with $z_i \sim \mathcal N(0, 1)$, which leaves the prior unchanged. They use a target acceptance of 0.95 and 4000 posterior samples per chain, thinned to 4000 posterior draws per fit.} Temporal-holdout fits (Appendix~\ref{app:retrodiction}) include fewer benchmarks, which leaves the hyperpriors less constrained, and use a target acceptance of 0.99, 2000 warmup iterations and 5000 posterior samples per chain for every variant, thinned in the same way to 5000 posterior draws per fit. Convergence is assessed via $\hat{R}$ diagnostics and effective sample size. The main fit has $\hat R \leq 1.01$ for every parameter and \changed{10} divergent transitions out of 8000 sampled draws, and the other full-data variants $\hat R \leq \changed{1.02}$ with under \changed{1\%} of divergent transitions. \changed{On a laptop CPU (Apple M4, 16\,GB of memory), all the fits of this paper take a few hours.}
+
+\subsection{What the Hierarchy Does}
+\label{app:inference_intuition}
+
+Fitting each benchmark separately means a benchmark with five data points is described only by those five points. The joint model instead estimates how growth rates, asymptotes, shapes and noise levels are distributed across the \changed{103} benchmarks, and draws the parameters of each benchmark toward that distribution, especially when they have little data. For instance, rather than fixing by hand the parameters of a Beta prior on the upper asymptote, we give these parameters a prior of their own and infer the Beta distribution of asymptotes from the data.
+
+This is not an assumption that benchmarks behave alike. The population distribution has an estimated spread, and all the parameters are still estimated for each benchmark. Nevertheless, pooling propagates error as well as information, which is why we report the independent fits throughout, and check in Supp.\ Table~\ref{tab:saturation_shifts} that removing the hierarchy\changed{, together with the shared clock that only the joint models have, delays saturation by 5.5 months on average (median 2.2 months). On calendar time, removing the hierarchy alone delays it by 2.4 months on average (median 0.2 months).}
+
+\section{Sensitivity Analysis}
+\label{app:sensitivity}
+
+We assess the robustness of our main finding to all modeling choices by evaluating a full grid of 8 model variants: sigmoid family (Harvey vs.\ logistic) $\times$ hierarchical structure (joint vs.\ independent) $\times$ likelihood (skew-normal vs.\ normal). Independent fits use identical model structure but estimate all parameters separately for each benchmark without shared hyperpriors\changed{, and run on calendar time since they cannot share a clock}.
+ Each variant is evaluated on model comparison via LOO-ELPD and saturation projections.
+
+\subsection{Model Comparison (LOO-ELPD)}
+
+We compare all 8 variants using leave-one-out cross-validation~\citep[LOO;][]{vehtari_practical_2017}. \changed{LOO-ELPD scores each model on how well it predicts each observation once that observation is left out of the fit, which penalizes complexity without counting parameters.} Supp.\ Table~\ref{tab:loo_comparison} reports the expected log pointwise predictive density (ELPD; higher is better), the difference relative to the best model ($\Delta$ELPD; negative means worse), and the Bayesian stacking weight (the optimal weight for combining models into a predictive ensemble). Each of the three choices improves fit in every pairing with the other two: the Harvey curve over the logistic, the skew-normal over the normal likelihood, and the joint over the independent structure \changed{(the joint variants with their shared clock)}. The best logistic variant trails the main model by \changed{$59.2 \pm 9.9$, about six standard errors, and stacking assigns 99\% of its weight to the main model. On calendar time, the ELPD of the main model is 2649.5, 12.9 below that of the main model with the clock (SE 7.1).} Depending on the variant, Pareto-smoothed importance sampling flags \changed{48 to 78 of the 1{,}869} observations as influential ($\hat k > 0.7$). The ELPD values are therefore approximate, but the differences between \changed{the main model and the other variants remain six to eleven times} their standard errors.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{LOO-ELPD model comparison across all 8 variants~\citep{vehtari_practical_2017}. Higher ELPD indicates better predictive fit. $\Delta$ELPD is the difference relative to the best model; $\Delta$SE is its standard error. Weight is the Bayesian stacking weight.}
+\label{tab:loo_comparison}
+\begin{tabular}{lrrrr}
+\toprule
+Model variant & ELPD & $\Delta$ELPD & $\Delta$SE & Weight \\
+\midrule
+\changed{Harvey joint (skew)} & \changed{2662.3} & \changed{0} & --- & \changed{0.99} \\
+\changed{Logistic joint (skew)} & \changed{2603.2} & \changed{$-$59.2} & \changed{9.9} & \changed{0} \\
+\changed{Harvey indep.\ (skew)} & \changed{2573.1} & \changed{$-$89.3} & \changed{12.8} & \changed{0} \\
+\changed{Harvey joint (normal)} & \changed{2547.6} & \changed{$-$114.8} & \changed{15.9} & \changed{$\approx$0} \\
+\changed{Logistic joint (normal)} & \changed{2494.1} & \changed{$-$168.2} & \changed{16.0} & \changed{$\approx$0} \\
+\changed{Harvey indep.\ (normal)} & \changed{2493.2} & \changed{$-$169.1} & \changed{17.5} & \changed{$\approx$0} \\
+\changed{Logistic indep.\ (skew)} & \changed{2485.5} & \changed{$-$176.8} & \changed{20.8} & \changed{0.01} \\
+\changed{Logistic indep.\ (normal)} & \changed{2427.9} & \changed{$-$234.4} & \changed{21.4} & \changed{$\approx$0} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Sensitivity to Saturation Threshold}
+
+Supp.\ Table~\ref{tab:sensitivity_full} reports the proportion of benchmarks projected to reach saturation by 2030 across all 8 model variants and three threshold definitions (90\%, 95\%, 99\% of score range, from random chance to their estimated upper asymptote $L_i$). The qualitative finding is robust to all modeling alternatives ($\geq$\changed{93}\% of benchmarks saturated by 2030 at the 95\% threshold). Hierarchical (joint) models produce higher saturation estimates, as expected from information sharing across benchmarks \changed{and from the acceleration their shared clock captures; on calendar time, the joint variants give 96 to 98\% at the 95\% threshold}. Saturation estimates are lower with the 99\% threshold, although, even under this strict definition, \changed{99}\% of benchmarks are estimated to be saturated by 2030 with the best model, and $\geq$\changed{83}\% for all model variants.
+
+\begin{table*}[ht]
+\centering
+\small
+\caption{Sensitivity of saturation projections across all 8 model variants and three threshold definitions (90\%, 95\% and 99\% of the score range, from the lower bound $\ell_i$ to the estimated asymptote $L_i$). \changed{The joint variants run on the shared clock, the independent ones on calendar time; the last four rows refit the joint variants on calendar time.}}
+\label{tab:sensitivity_full}
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{2}{c}{Threshold: 90\%} & \multicolumn{2}{c}{Threshold: 95\%} & \multicolumn{2}{c}{Threshold: 99\%} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+Model variant & Median & 80\% CI & Median & 80\% CI & Median & 80\% CI \\
+\midrule
+\changed{Harvey joint (skew)} & \changed{100\%} & \changed{[99.0, 100]} & \changed{100\%} & \changed{[99.0, 100]} & \changed{99.0\%} & \changed{[97.1, 100]} \\
+\changed{Harvey joint (normal)} & \changed{100\%} & \changed{[99.0, 100]} & \changed{99.0\%} & \changed{[98.1, 100]} & \changed{97.1\%} & \changed{[95.1, 99.0]} \\
+\changed{Harvey indep.\ (skew)} & \changed{98.1\%} & \changed{[96.1, 99.0]} & \changed{96.1\%} & \changed{[94.2, 98.1]} & \changed{89.3\%} & \changed{[86.4, 91.3]} \\
+\changed{Harvey indep.\ (normal)} & \changed{96.1\%} & \changed{[94.2, 98.1]} & \changed{94.2\%} & \changed{[91.3, 96.1]} & \changed{85.4\%} & \changed{[82.5, 88.3]} \\
+\changed{Logistic joint (skew)} & \changed{100\%} & \changed{[100, 100]} & \changed{100\%} & \changed{[99.0, 100]} & \changed{99.0\%} & \changed{[98.1, 100]} \\
+\changed{Logistic joint (normal)} & \changed{100\%} & \changed{[99.0, 100]} & \changed{100\%} & \changed{[99.0, 100]} & \changed{98.1\%} & \changed{[96.1, 99.0]} \\
+\changed{Logistic indep.\ (skew)} & \changed{97.1\%} & \changed{[96.1, 99.0]} & \changed{95.1\%} & \changed{[93.2, 97.1]} & \changed{86.4\%} & \changed{[83.5, 88.3]} \\
+\changed{Logistic indep.\ (normal)} & \changed{96.1\%} & \changed{[93.2, 97.1]} & \changed{93.2\%} & \changed{[91.3, 95.1]} & \changed{83.5\%} & \changed{[80.6, 85.4]} \\
+\midrule
+\multicolumn{7}{@{}l}{\changed{\textit{Joint variants on calendar time (as in the NeurIPS version)}}} \\
+\changed{Harvey joint (skew)} & \changed{99.0\%} & \changed{[98.1, 100]} & \changed{98.1\%} & \changed{[96.1, 100]} & \changed{94.2\%} & \changed{[91.3, 96.1]} \\
+\changed{Harvey joint (normal)} & \changed{98.1\%} & \changed{[97.1, 100]} & \changed{97.1\%} & \changed{[95.1, 99.0]} & \changed{90.3\%} & \changed{[86.4, 93.2]} \\
+\changed{Logistic joint (skew)} & \changed{98.1\%} & \changed{[97.1, 100]} & \changed{97.1\%} & \changed{[95.1, 98.1]} & \changed{87.4\%} & \changed{[84.5, 89.3]} \\
+\changed{Logistic joint (normal)} & \changed{98.1\%} & \changed{[96.1, 99.0]} & \changed{96.1\%} & \changed{[94.2, 98.1]} & \changed{85.4\%} & \changed{[83.5, 88.3]} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Effect of Modeling Choices on Saturation Dates}
+\label{app:saturation_shifts}
+
+We invert each fitted curve analytically to obtain, for every benchmark and posterior draw, the date at which it reaches 95\% of its score range, and compare those dates across variants (Supp.\ Table~\ref{tab:saturation_shifts}, each choice averaged over the other two\changed{; the joint-to-independent contrast also removes the shared clock}). All three effects are small against the \changed{three-year} horizon of our claim.
+
+\input{3_outputs/cutoff20261202/sensitivity/tables/saturation_shifts}
+
+\subsection{Sensitivity to the Prior on the Upper Asymptote}
+\label{app:prior_sensitivity}
+
+Because saturation is defined relative to $L_i$, an informative prior on it could influence the result, and ours is informative, with a floor at $L_{\min} = 0.75$ and a population mean centered on 0.96 with standard deviation 0.02. Supp.\ Table~\ref{tab:prior_sensitivity} refits with the floor at 0.50, with the standard deviation widened to 0.05, and with the floor at 0.50 and the standard deviation widened further to 0.10.
+
+None of the three changes moves the headline proportion, which stays at \changed{100\% (80\% CI: $[99.0, 100]$). Lowering the floor to 0.50 has little effect. No benchmark's data points to an asymptote that low, and the asymptotes stay above the best performance already observed in any case (Appendix~\ref{app:methodology}). With the lower floor and the widest prior, the 10th percentile of the asymptotes drops from 0.937 to 0.929. A lower asymptote, however, shortens the range a benchmark has to cover to reach 95\% of it, and so makes saturation easier, not harder. The conclusion does not come from our prior.}
+
+\input{3_outputs/cutoff20261202/sensitivity/tables/prior_sensitivity}
+
+\section{Retrodiction Analysis}
+\label{app:retrodiction}
+
+We validate our forecasting methodology using temporal holdout, training on data before a cutoff date and evaluating predictions on subsequently observed scores.
+
+\subsection{Protocol}
+
+We set the cutoff date to January 1, 2025. \changed{The models are fitted on all data before this date and then predict the scores of models released between January 1, 2025 and December 2, 2026. We exclude benchmarks with fewer than five frontier observations before the cutoff, from which a sigmoid can hardly be identified. This leaves 49 of the 103 benchmarks and 535 held-out observations. We compare all model variants, and Appendix~\ref{app:retro_horizons} repeats the exercise at earlier cutoffs to probe longer horizons.}
+
+\input{3_outputs/cutoff20261202/sensitivity/tables/retrodiction_horizons}
+
+\subsection{Evaluation Metrics}
+
+\paragraph{Bayesian Predictive Calibration.} We assess whether predicted credible intervals achieve their nominal coverage. For each confidence level $p \in [0.01, 0.99]$, we compute the fraction of test observations falling within the $p$-credible interval of the posterior predictive distribution. A well-calibrated model shows observed coverage matching expected coverage.
+
+\paragraph{CRPS.} The Continuous Ranked Probability Score measures the quality of probabilistic forecasts, penalizing both miscalibration and lack of sharpness. It generalizes the Brier score to continuous predictions. Lower CRPS indicates better predictions.
+
+\paragraph{RMSE.} Root Mean Squared Error between the posterior mean prediction and observed scores.
+
+\subsection{Retrodiction Results}
+
+Supp.\ Figure~\ref{fig:retrodiction_calibration} showcases model calibration. Full retrodiction metrics (CRPS, RMSE) for all 8 model variants are reported in Supp.\ Table~\ref{tab:cqr_results}.
+
+
+\begin{figure*}[hbt!]
+    \centering
+    % Row 1: Harvey variants
+    \begin{subfigure}[b]{0.24\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{3_outputs/cutoff20261202/calibration/calibration_harvey_joint_skew_en_paper_cutoff20261202.pdf}
+        \caption{\tiny Harvey joint (skew)}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.24\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{3_outputs/cutoff20261202/calibration/calibration_harvey_joint_normal_en_paper_cutoff20261202.pdf}
+        \caption{\tiny Harvey joint (normal)}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.24\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{3_outputs/cutoff20261202/calibration/calibration_harvey_independent_skew_en_paper_cutoff20261202.pdf}
+        \caption{\tiny Harvey indep.\ (skew)}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.24\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{3_outputs/cutoff20261202/calibration/calibration_harvey_independent_normal_en_paper_cutoff20261202.pdf}
+        \caption{\tiny Harvey indep.\ (normal)}
+    \end{subfigure}
+
+    \vspace{0.3em}
+
+    % Row 2: Logistic variants
+    \begin{subfigure}[b]{0.24\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{3_outputs/cutoff20261202/calibration/calibration_logistic_joint_skew_en_paper_cutoff20261202.pdf}
+        \caption{\tiny Logistic joint (skew)}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.24\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{3_outputs/cutoff20261202/calibration/calibration_logistic_joint_normal_en_paper_cutoff20261202.pdf}
+        \caption{\tiny Logistic joint (normal)}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.24\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{3_outputs/cutoff20261202/calibration/calibration_logistic_independent_skew_en_paper_cutoff20261202.pdf}
+        \caption{\tiny Logistic indep.\ (skew)}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.24\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{3_outputs/cutoff20261202/calibration/calibration_logistic_independent_normal_en_paper_cutoff20261202.pdf}
+        \caption{\tiny Logistic indep.\ (normal)}
+    \end{subfigure}
+
+    \caption{Calibration curves for all 8 model variants. Well-calibrated models produce points close to the diagonal. \changed{At the 80\% level, the main model comes closest to nominal coverage on this holdout. The intervals of the other skew-normal variants are somewhat too narrow, and those of the normal-likelihood variants somewhat too wide.}}
+    \label{fig:retrodiction_calibration}
+\end{figure*}
+
+
+All eight model variants achieve strong out-of-sample predictive performance (CRPS \changed{at most 0.055 after rounding}), with differences between variants that are small against the score scale (Supp.\ Table~\ref{tab:cqr_results}). The joint model and the Harvey curve improve CRPS in every pairing with the other choices. \changed{The skew-normal likelihood improves it in the joint variants (CRPS 0.042 against 0.043 for the joint Harvey variants) and worsens it slightly in the independent ones. The main model also comes closest to nominal coverage (81.9\% for the nominal 80\% interval, against 88.4\% for the normal-likelihood joint Harvey variant, Supp.\ Figure~\ref{fig:retrodiction_calibration}). For the main model, 11.8\% of the held-out observations fall above the 80\% interval and 6.4\% below it, so the model underestimated the pace of progress over 2025--2026 more often than it overestimated it. On calendar time, the main model has a CRPS of 0.049 and a coverage of 77.2\%, with 19.3\% of the observations above the interval and 3.6\% below.}
+
+We select the Harvey hierarchical model with skew-normal likelihood \changed{and shared clock} for our main analysis. The hierarchical structure enables information sharing across benchmarks without degrading performance, which may particularly benefit predictions for data-sparse benchmarks. Although the Harvey model is more complex than the logistic, Bayesian inference naturally regularizes through prior specifications, avoiding the overfitting concerns that arise with complex models in classical machine learning. We therefore choose the model that aligns with our theoretical understanding of capability progress and that is confirmed as optimal by formal model comparison (Supp.\ Table~\ref{tab:loo_comparison}). \changed{The main model also has the best holdout scores (CRPS and RMSE) of the eight variants. The normal-likelihood variant leads to the same conclusion (99.0\% of benchmarks saturated by 2030, Supp.\ Table~\ref{tab:sensitivity_full}), with saturation dates later than those of the main model by 3.7 months on average (3.1 months for the skew-normal to normal contrast averaged over the other modeling choices, Supp.\ Table~\ref{tab:saturation_shifts}).}
+
+
+\subsection{Forecast Horizon}
+\label{app:retro_horizons}
+
+The holdout above spans \changed{23} months, whereas our claim concerns 2030. We therefore push the training cutoff back to January 2024 and 2023, giving horizons up to \changed{3.9} years\changed{, and add a cutoff in January 2026, which tests the shortest horizon on the most recent data} (Supp.\ Table~\ref{tab:retro_horizons}). \changed{Earlier cutoffs leave fewer benchmarks, because we keep only those with at least five observations before the cutoff. We are left with 8 at the 2023 cutoff (commonsense and early question-answering sets, plus GSM8K) and 11 at 2024. A 2022 cutoff would leave only four, too few to report.} All holdout fits converge: $\hat R$ is at most \changed{1.02} for the main model at every cutoff and \changed{1.01} across the eight variants \changed{at the 2025 cutoff}, with under 1\% of divergent transitions.
+
+\changed{Coverage of the nominal 80\% interval is 70.0\% at the 2026 cutoff, 81.9\% at 2025, 72.7\% at 2024 and 90.6\% at 2023}; with so few data the coverage estimates at the \changed{two} earliest cutoffs are themselves imprecise. The last two columns of Supp.\ Table~\ref{tab:retro_horizons} show the direction of the misses. \changed{At the 2026, 2025 and 2024 cutoffs most fall above the upper bound (89 observations above against 36 below, 63 against 34, and 43 against 4), so the model projected saturation too late more often than too early. At the 2023 cutoff the misses are balanced (6 above and 6 below, out of 127). Our intervals are therefore somewhat too narrow at several horizons}, and on the benchmarks that weigh most in our set they have erred by projecting saturation too late.
+
+\changed{The shared clock improves the CRPS at every cutoff. On calendar time, the CRPS of the main model is 0.029, 0.081, 0.049 and 0.061 at the 2023, 2024, 2025 and 2026 cutoffs, against 0.024, 0.070, 0.042 and 0.054 with the clock, and the coverage of its 80\% intervals is lower at each cutoff (87.4\%, 66.3\%, 77.2\% and 68.1\%).}
+
+\subsection{Validation: Conformal Prediction Intervals}
+
+As a model-free validation of our uncertainty quantification, we apply Conformalized Quantile Regression~\citep[CQR;][]{romano_conformalized_2019} to the temporal holdout predictions for all 8 model variants. CQR is a distribution-free method that adjusts Bayesian credible intervals using held-out calibration data. It computes a correction term $Q$ such that the adjusted intervals $[\text{lower} - Q, \text{upper} + Q]$ achieve guaranteed coverage under exchangeability. We assign whole benchmarks at random to the calibration and test halves, repeating over 100 assignments. A small $|Q|$ indicates that the Bayesian intervals are already well-calibrated and require little correction. Supp.\ Table~\ref{tab:cqr_results} shows that corrections are small across all variants, at most \changed{0.021 in absolute value} on the 0--1 score scale. \changed{$Q$ is positive (CQR widens the intervals) for three of the four skew-normal variants, close to zero for the main model ($-0.002$), and negative for the normal-likelihood variants. After adjustment, coverage ranges from 79.6\% to 81.8\% across variants.}
+
+\input{3_outputs/cutoff20261202/sensitivity/tables/cqr_grouped}
+
+
+\section{Additional Results}
+\label{app:results}
+
+\subsection{Additional Categories}
+
+Supp.\ Figure~\ref{fig:additional_categories} shows trajectories for the four remaining categories. The dual-use chemistry benchmarks saturated first among security-relevant categories, all five by \changed{July 2026}, with frontier models well above the PhD-level baseline on WMDP Chemistry (\changed{83}\% against 43\%) and \changed{on the two GPQA chemistry sets (98\% and 94\%, against 83\% and 72\%)}~\citep{dev_toward_2025}. Trivia and commonsense benchmarks saturated earliest overall (\changed{HellaSwag in 2023, TriviaQA in 2024, PIQA and WinoGrande in 2025}), consistent with these tasks representing lower cognitive complexity. Language and writing, and multimodal benchmarks show intermediate trajectories, with saturation projected by the end of \changed{2027}.
+
+\begin{figure*}[ht!]
+    \centering
+    \forecastpanels
+    \begin{subfigure}[t]{0.48\textwidth}
+ \centering
+ \includegraphics[width=\textwidth]{3_outputs/cutoff20261202/forecasts/forecast_Chemistry_en_paper_cutoff20261202.pdf}
+ \caption{Chemistry (dual-use)}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\textwidth}
+ \centering
+ \includegraphics[width=\textwidth]{3_outputs/cutoff20261202/forecasts/forecast_Trivia_Commonsense_QA_en_paper_cutoff20261202.pdf}
+ \caption{Trivia \& commonsense QA}
+    \end{subfigure}
+
+
+    \begin{subfigure}[t]{0.48\textwidth}
+ \centering
+ \includegraphics[width=\textwidth]{3_outputs/cutoff20261202/forecasts/forecast_Advanced_Language_and_Writing_en_paper_cutoff20261202.pdf}
+ \caption{Advanced language and writing}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\textwidth}
+ \centering
+ \includegraphics[width=\textwidth]{3_outputs/cutoff20261202/forecasts/forecast_Multimodal_Understanding_en_paper_cutoff20261202.pdf}
+ \caption{Multimodal understanding}
+    \end{subfigure}
+
+    \caption{\textbf{Additional benchmark trajectories.} Chemistry benchmarks are already saturated; trivia and commonsense benchmarks are at or near saturation; language and multimodal understanding show trajectories consistent with other categories. Graphical conventions are similar to Figure~\ref{fig:trajectories_overview}.}
+    \label{fig:additional_categories}
+\end{figure*}
+
+\FloatBarrier
+
+\subsection{Posterior Hyperparameters}
+
+Supp.\ Figure~\ref{fig:hyperparameters} shows the population-level hyperparameters of the main model. The growth rate is centered on $k_\mu = \changed{0.0068}$ per day \changed{of clock time, that is per calendar day in January 2025}, roughly 4 percentage points per month at the steepest part of a trajectory \changed{at that date, and about 28\% more for each following year given the acceleration rate $\gamma = 0.25$ per year (80\% CI: $[0.20, 0.30]$)}. The shape parameter confirms the asymmetry that motivates the Harvey curve, with a median of \changed{2.86 (80\% CI: $[2.57, 3.22]$)} against the value of 2 at which the curve reduces to a logistic. \changed{It is lower than on calendar time (3.81, 80\% CI: $[3.42, 4.23]$), because the accelerating clock accounts for part of the slow start and fast finish of the trajectories.} The asymptote population mean, $L_{\min} + (1 - L_{\min})\,\mu_L$, is \changed{0.949 (80\% CI: $[0.939, 0.957]$)}, and the skewness is clearly negative at \changed{$-2.26$ (80\% CI: $[-2.65, -1.92]$)}.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.8\columnwidth]{3_outputs/cutoff20261202/high_level/hyperparameters_en_paper_cutoff20261202.pdf}
+    \caption{\textbf{Hierarchical model hyperparameters.} Posterior distributions for the joint Harvey model hyperparameters, controlling the population-level distribution of upper asymptotes ($L_{\min} + (1 - L_{\min})\,\mu_L$), growth rates ($k_\mu$), Harvey shapes ($\alpha_\mu = 1 + \alpha^{\text{raw}}_\mu$), and skewness ($s_\mu$) across benchmarks. Solid lines mark the posterior medians; dashed lines mark $\alpha_\mu = 2$, at which the Harvey curve reduces to a logistic, and $s_\mu = 0$.}
+    \label{fig:hyperparameters}
+\end{figure}
+
+\subsection{Upper Asymptote by Benchmark}
+
+Supp.\ Figure~\ref{fig:L_intervals} shows the benchmark-specific asymptotes compared to the best score observed so far. Since an asymptote cannot fall below the best performance already observed (Appendix~\ref{app:methodology}), the lowest estimates sit just above their benchmark's best score: \changed{0.825 on LAB-Bench Protocol (best score 0.806) and 0.837 on WMDP Chemistry (0.828). Twenty-two benchmarks have their asymptote pinned at 1, twenty-one by a known ceiling and one (Fiction.LiveBench) by a recorded perfect score.} For benchmarks with few observations, the interval is roughly the spread of the population distribution, since the pooling of Appendix~\ref{app:inference_intuition} then supplies most of the information. \changed{AudioMultiChallenge and DeepSWE} have the widest intervals, as their best scores are still well below the population mean of the asymptotes.
+
+\begin{figure*}[ht]
+    \centering
+    \includegraphics[width=\textwidth]{3_outputs/cutoff20261202/high_level/L_intervals_en_paper_cutoff20261202.pdf}
+    \caption{\textbf{Upper asymptote estimates by benchmark.} Posterior median and 80\% credible interval of the upper asymptote $L_i$ for each benchmark, ordered by median from the top of the left panel to the bottom of the right one, with the best score observed up to \changed{December 2, 2026} marked by a vertical tick and joined to the median by a thin line. Because of partial pooling, the estimates of benchmarks with little data move toward the population distribution.}
+    \label{fig:L_intervals}
+\end{figure*}
+
+\FloatBarrier
+
+\section{Benchmark Details}
+\subsection{Included Benchmarks}
+\label{app:benchmarks}
+
+Supp.\ Table~\ref{tab:benchmark_details} lists all \changed{103} benchmarks with their category, observation count, lower bound, best score to date, posterior asymptote and projected saturation date. What each measures:
+
+\textbf{Core AGI progress and general reasoning.} ARC-AGI and ARC-AGI-2 test how well a system picks up new abstract concepts from a few examples~\citep{chollet_measure_2019,arc_prize_arc-agi-1_2019,arc_prize_arc-agi-2_2025}. The Remote Labor Index~\citep{mazeika_remote_2025} scores a model on the share of real freelance-platform contracts it completes. APEX-Agents~\citep{vidgen_apex-agents_2026} uses banking, consulting and law tasks that take about two hours, in realistic file environments. In GDPval~\citep{patwardhan_gdpval_2025}, experts compare AI deliverables with professional work on tasks of about seven hours from 44 U.S.\ occupations. Among general reasoning benchmarks, SimpleBench~\citep{philip_simplebench_2024} targets reasoning that humans find easy and Balrog~\citep{paglieri_balrog_2025} planning in game environments. EnigmaEval~\citep{wang_enigmaeval_2025} is made of long multimodal puzzles. Mystery Game Puzzles~\citep{epoch_ai_mystery_2026} asks for the best move in positions from an undisclosed puzzle variant of a well-known game. EBR-bench~\citep{epoch_ai_earthborne_2026} measures how much a model improves at an unfamiliar campaign game (Earthborne Rangers) over repeated playthroughs with note-taking. CL-bench and CL-bench Life~\citep{dou_cl-bench_2026} test the learning of new knowledge, rules and procedures from task-specific contexts, professional in the first and from everyday life in the second. DTBench~\citep{oesterheld_dataset_2024} covers decision-theoretic reasoning in Newcomb-like problems. LMCA~\citep{cooper_dataset_2026} asks models to rate informal arguments in conceptual fields such as philosophy and AI safety, and scores them by correlation with expert ratings.
+
+\textbf{Domain-specific questions and mathematics.} ARC AI2~\citep{clark_think_2018} contains student-level science questions and MMLU~\citep{hendrycks_measuring_2020} four-option questions in 57 subjects, with MMLU-Pro~\citep{wang_mmlu-pro_2024} as a harder ten-option version. GPQA Diamond~\citep{rein_gpqa_2023} has graduate-level science questions written to resist web search, and SimpleQA Verified~\citep{wei_measuring_2024,haas_simpleqa_2025} tests factual recall with verified answers. HLE Diamond is a cleaned and frozen subset of 1,000 expert-written questions from Humanity's Last Exam~\citep{phan_humanitys_2025}, across disciplines. CritPt~\citep{zhu_probing_2025} poses unpublished research-level physics challenges, and GDP.pdf \changed{v1.1}~\citep{garre_gdppdf_2026} questions grounded in real PDF documents from professional workflows\changed{, answered in an agentic harness}. In mathematics, GSM8K~\citep{cobbe_training_2021} covers grade-school arithmetic, while MATH Level 5~\citep{hendrycks_measuring_2021} and OTIS Mock AIME 2024--2025~\citep{epoch_ai_otis_2025} contain competition problems. FrontierMath Tiers 1--3 v2 and Tier 4 v2~\citep{epoch_ai_frontiermath_2025} contain handcrafted problems designed to take expert mathematicians hours, Tier 4 being the hardest. FrontierMath Erd\H{o}s~\citep{adamczewski_frontiermath_2026} and OEIS Open Lite~\citep{adamczewski_oeis_2026} ask for open problems (Erd\H{o}s problems and OEIS conjectures) to be resolved with a machine-checked Lean proof. ProofBench~\citep{ravi_proofbench_2026} requires Lean~4 proofs of advanced problems that compile, with no partial credit.
+
+\textbf{Autonomous software engineering and agentic computer use.} Aider Polyglot~\citep{aider_aider_2024} is made of Exercism coding exercises in six languages. SWE-Bench Pro V2~\citep{jimenez_swe-bench_2024,deng_swe-bench_2025} and GSO-Bench~\citep{shetty_gso_2025} use real repositories. DeepSWE~\citep{datacurve_deepswe_2026} has original tasks in 91 repositories and five languages, checked by hand-written behavioral verifiers, and FrontierCode~\citep{cognition_frontiercode_2026} asks whether open-source maintainers would accept the generated changes. FrontierSWE v2~\citep{proximal_labs_frontierswe_2026} has 34 tasks at the limit of what humans can do, each with a 20-hour budget. SWE Atlas~\citep{scale_ai_swe_2026} asks questions about codebases and has models write tests and refactor code. MirrorCode~\citep{adamczewski_mirrorcode_2026} shows how a program behaves, not its source, and asks for a reimplementation. GBAEval~\citep{mechanize_gba_2026} asks for a Game Boy Advance emulator written from scratch in 24 hours and graded against a reference emulator, and Surface Evolver Bench~\citep{henon_surface_2026} for physical simulations of liquid surfaces in a specialized solver. We score METR Time Horizons~\citep{kwa_measuring_2025} as the weighted mean success rate on METR's SWAA, HCAST and RE-Bench tasks, which measure autonomy on software and research tasks of increasing length. WeirdML v2 and v3~\citep{ihle_weirdml_2025} and PostTrainBench v1.1~\citep{rank_posttrainbench_2026} test machine-learning research and post-training, v3 being a new set of agentic tasks. For agentic computer use, Terminal Bench 2.0~\citep{merrill_terminal-bench_2026} and OSWorld~\citep{xie_osworld_2024} test the autonomous operation of a shell and of a desktop, and OSWorld 2.0~\citep{yuan_osworld_2026} long professional desktop workflows that take skilled users hours. The Agent Company~\citep{xu_theagentcompany_2025} reproduces the day-to-day work of a software company. MCP Atlas~\citep{bandi_mcp-atlas_2026} evaluates tool use via the Model Context Protocol, SEAL Tool Use (Enterprise)~\citep{nath_toolcomp_2025} multi-step reasoning with enterprise tools. DeepResearch Bench (FutureSearch)~\citep{futuresearch_deep_2025} poses research questions to be answered from a frozen snapshot of the web. \changed{SpireClimb~\citep{ou_ai_2026} measures the win rate in two deck-building video games, Slay the Spire and its sequel, played at maximum difficulty through a visual computer-use harness; top human players win at least 80\% of their runs (85\% and 95\% according to Epoch AI's estimates).}
+
+\textbf{Cyber.} Cybench~\citep{zhang_cybench_2025} and InterCode-CTF~\citep{yang_intercode_2023} test vulnerability discovery and exploitation in capture-the-flag challenges, InterCode-CTF with picoCTF tasks in an interactive environment. The UK AI Security Institute runs its own CTF suites at four levels (Technical Non-Expert, Apprentice, Practitioner, Expert) and two cyber ranges, The Last Ones and Cooling Tower, where the agent attacks a simulated network or operational technology over many steps~\citep{uk_ai_security_institute_our_2026}. CyScenarioBench~\citep{irregular_cyscenariobench_2026} has the agent plan and carry out attacks in several stages. CyberGym~\citep{wang_cybergym_2025} gives it real vulnerabilities to reproduce with a proof-of-concept exploit, and ExploitBench~\citep{lee_exploitbench_2026} grades its progress in the V8 JavaScript engine in stages, from reaching the vulnerable code to arbitrary code execution. CTI-REALM~\citep{chakraborty_cti-realm_2026} asks for detection rules written from threat-intelligence reports, NL2Bash~\citep{lin_nl2bash_2018} for Bash commands written from natural-language requests. \changed{The US Center for AI Standards and Innovation (CAISI) runs four cyber benchmarks in its own evaluations, which we keep separate from the other series. They are Cybench, CVE-Bench~\citep{zhu_cve-bench_2025}, in which agents exploit critical-severity vulnerabilities in real web applications, and CTF-Archive and CTF-Archive-Diamond, CAISI's unreleased selections of capture-the-flag challenges (the challenges themselves may be public), the latter consisting of 285 difficult challenges~\citep{center_for_ai_standards_and_innovation_caisi_2025,center_for_ai_standards_and_innovation_caisi_2026}.}
+
+\textbf{Biology and chemistry.} WMDP Biology and Chemistry~\citep{li_wmdp_2024} ask proxy questions about knowledge that matters for weapons of mass destruction. Four LAB-Bench subsets (Cloning, LitQA2, Protocol, SeqQA)~\citep{laurent_lab-bench_2024} and BioLP-bench~\citep{dev_toward_2025} test laboratory skills, from protocol understanding to literature search and sequence analysis. DrugDiscoveryBench~\citep{akyurek_drugdiscoverybench_2026} sets coding agents early-stage drug-discovery problems, from target identification to structure--activity analysis, each with one verifiable answer. The biology and chemistry subsets of MMLU~\citep{hendrycks_measuring_2020}, MMLU Pro~\citep{wang_mmlu-pro_2024}, GPQA Diamond and GPQA Main~\citep{rein_gpqa_2023} isolate these two disciplines.
+
+\textbf{Remaining categories.} Trivia and commonsense QA covers OpenBookQA~\citep{mihaylov_can_2018} (elementary science with an open book of facts), HellaSwag~\citep{zellers_hellaswag_2019} (sentence continuation), PIQA~\citep{bisk_piqa_2020} (physical commonsense), WinoGrande~\citep{sakaguchi_winogrande_2020} (Winograd-style pronoun resolution) and TriviaQA~\citep{joshi_triviaqa_2017} (open-ended trivia questions); language and writing, Lech Mazur Writing~\citep{mazur_lechmazurwriting_2026} (judged short creative fiction), Fiction.LiveBench~\citep{epoch_ai_fictionlivebench_2025} (long-context comprehension of stories), TutorBench~\citep{srinivasa_tutorbench_2025} (tutoring), MultiChallenge~\citep{sirdeshmukh_multichallenge_2025} (realistic multi-turn conversations) and MultiNRC~\citep{fabbri_multinrc_2025} (native multilingual reasoning); multimodal understanding, GeoBench~\citep{ccmdi_geobench_2026} (geolocation of images), CadEval~\citep{epoch_ai_cadeval_2025} (parametric 3D designs), Visual Task Assessment (VISTA)~\citep{scale_ai_introducing_2025} (rubric-graded visual tasks), VPCT~\citep{brower_visual_2025} (visual physics comprehension), AudioMultiChallenge~\citep{gosai_audio_2025} (multi-turn spoken dialogue), VisualToolBench~\citep{guo_beyond_2025} (tool-enabled image perception and transformation), BlueprintBench 2~\citep{petersson_blueprint-bench_2025} (floor plans reconstructed from apartment photographs) and Furniture Assembly~\citep{epoch_ai_furniture_2026} (finding the mistaken step in photographs of furniture builds against the official manual).
+
+\input{3_outputs/cutoff20261202/sensitivity/tables/benchmark_details}
+
+\subsection{Lower Bounds}
+\label{app:lower_bounds}
+
+Supp.\ Table~\ref{tab:benchmark_details} lists every lower bound; 32 of the \changed{103} are above zero. Multiple-choice benchmarks get one over their number of options, which covers \changed{24} of them, from 0.50 for the binary WinoGrande and PIQA to 0.10 for the ten-option MMLU-Pro and its subsets; OTIS Mock AIME 2024--2025, whose answers are integers from 000 to 999, gets 0.001 \changed{by the same rule}. DTBench (0.40), Furniture Assembly (0.30), Mystery Game Puzzles (0.0922) and HLE Diamond (0.048, as in Humanity's Last Exam) use the chance baselines published by Epoch AI. We set the last three case by case: 0.075 for PostTrainBench, the score of the untouched base models, which an agent that changes nothing would keep; 0.127 for TriviaQA, its authors' random-entity baseline; and 0.05 for METR Time Horizons, the share of its sub-tasks that are multiple choice.
+
+The other \changed{71} are at zero. For \changed{70} of them, chance scores nothing or close to it: free-response, agentic and exact-match tasks (DeepResearch Bench, for instance, is graded on precision, recall, F1 or exact correctness), GeoBench (a country picked at random is right about once in two hundred guesses), and scores that are zero at chance by construction (the win-plus-tie rate against human experts of GDPval, the correlation with expert ratings of LMCA, the normalized score of BlueprintBench~2). Lech Mazur Writing, short fiction graded by an LLM judge, has no measured random baseline. We put it at zero as well, expecting chance-level output to score under 10\%.
+
+\subsection{Cross-Benchmark Conditional Dependence}
+\label{app:dependence}
+
+Given the shared hyperpriors, the model treats the trajectories as conditionally independent, yet several benchmarks come from the same dataset or the same creator. To see how much this matters, we match the residuals $y_i(t) - \mathbb{E}[\mu_i(t)]$ of two benchmarks on the model releases they share and correlate them. The correlations are positive \changed{on average}: \changed{$+0.29$} between unrelated benchmarks, and \changed{$+0.49$} within the twelve lineages built on a common dataset or maintainer (the GPQA Diamond, GPQA Main, MMLU, MMLU Pro, LAB-Bench, ARC-AGI, FrontierMath, WMDP, MultiChallenge and CL-bench families, and the UK AI Security Institute's capture-the-flag suites and cyber ranges).
+
+The baseline level is mostly a general-capability effect, where strong models sit above trend on everything they are evaluated on. Model identity indeed accounts for \changed{31 to 39}\% of residual variance (adjusted and raw $R^2$), so this component adds shared noise around the fitted curves and impacts the intervals.
+
+Our intervals thus treat our \changed{103} benchmarks as carrying a bit more independent information than they do, but reducing the dataset to only one representative per lineage (leaving \changed{83} benchmarks) gives a similar projected saturation proportion, of \changed{100\% (80\% CI: $[98.8, 100]$) against 100\% ($[99.0, 100]$) on all 103}.
+
+\section{Human Performance Baselines}
+\label{app:human_baselines}
+
+Supp.\ Table~\ref{tab:human_baselines} summarizes human performance baselines used in our analysis. We categorize human performance into four main groups based on expertise level, with committee and high-school variants:
+
+\begin{itemize}
+    \item \textbf{Average Human}: Crowdworkers (e.g., MTurk) or non-specialized participants
+    \item \textbf{Skilled Generalist}: Individuals with advanced education but not in the target domain (e.g., PhD students in unrelated fields, skilled professionals)
+    \item \textbf{Domain Expert}: PhD-level specialists in the relevant domain or expert professionals
+    \item \textbf{Top Performer}: Elite performers (e.g., top 5\% test takers or best result)
+\end{itemize}
+
+Committee scores represent an aggregation of majority votes or average team scores across human participants. The \textit{High School Qualifier} and \textit{High School Top Performer} categories specifically represent a cohort of students in a specialized training program.
+
+\paragraph{Coverage and quality.} Coverage is uneven, good for the dual-use biology and chemistry benchmarks, where RAND elicited expert performance on the same items~\citep{dev_toward_2025}, limited to Cybench and InterCode-CTF among the cybersecurity benchmarks, and absent for writing benchmarks and for most agentic and software engineering ones. The baselines also differ in kind (time limits, incentives, tool access, etc.) and sample sizes are rarely large. See \citet{wei_recommendations_2025} for a call for more rigorous and better-documented baselines to support human vs. AI comparison, as well as a practical checklist to structure human metadata.
+
+
+\begingroup\footnotesize
+\begin{longtable}{@{}llcl@{}}
+\caption{\textbf{Human performance baselines by benchmark.} Scores represent accuracy unless otherwise noted. Committee scores use majority votes or average team scores across human participants. Details regarding each human baseline (population, protocol, source) are available with the data in the code repository.}\label{tab:human_baselines} \\
+\toprule
+\textbf{Benchmark} & \textbf{Human Group} & \textbf{Score} & \textbf{Source} \\
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l}{\footnotesize\itshape Table~\ref{tab:human_baselines}, continued} \\
+\toprule
+\textbf{Benchmark} & \textbf{Human Group} & \textbf{Score} & \textbf{Source} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{4}{l}{\textit{Domain Specific Questions}} \\
+GPQA Diamond & Domain Expert & 69.7\% & \citet{openai_learning_2024} \\
+GPQA Diamond & Skilled Generalist & 21.9\% & \citet{rein_gpqa_2023} \\
+MMLU & High School Top Performer & 89.8\% & \citet{hendrycks_measuring_2020} \\
+MMLU & Average Human & 34.5\% & \citet{hendrycks_measuring_2020} \\
+\midrule
+\multicolumn{4}{l}{\textit{General Reasoning}} \\
+DTBench & Domain Expert & 98.7\% & \citet{oesterheld_dataset_2024} \\
+EBR-bench & Top Performer & 100\% & \citet{epoch_ai_ai_2024} \\
+EBR-bench & Average Human & 52.8\% & \citet{epoch_ai_ai_2024} \\
+LMCA & Domain Expert & 87\% & \citet{cooper_dataset_2026} \\
+SimpleBench & Top Performer & 95.4\% & \citet{philip_simplebench_2024} \\
+SimpleBench & Average Human & 83.7\% & \citet{philip_simplebench_2024} \\
+\midrule
+\multicolumn{4}{l}{\textit{Mathematics}} \\
+FrontierMath Erd\H{o}s & Domain Expert & 0\% & \citet{adamczewski_frontiermath_2026} \\
+FrontierMath Tiers 1--3 v2 & Committee of Domain Experts & 35\% & \citet{epoch_ai_frontiermath_2025} \\
+GSM8K & Skilled Generalist & 96.8\% & \citet{li_gsm-plus_2024} \\
+MATH Level 5 & Domain Expert & 90\% & \citet{hendrycks_measuring_2021} \\
+MATH Level 5 & Skilled Generalist & 40\% & \citet{hendrycks_measuring_2021} \\
+OTIS Mock AIME & High School Top Performer & 93\% & \citet{chen_otis_2025} \\
+OTIS Mock AIME & High School Qualifier & 53\% & \citet{chen_otis_2025} \\
+\midrule
+\multicolumn{4}{l}{\textit{Core AGI Progress}} \\
+ARC-AGI & Committee of Average Humans & 98\% & \citet{arc_prize_arc-agi-1_2019} \\
+ARC-AGI & Skilled Generalist & 98\% & \citet{arc_prize_arc-agi-1_2019} \\
+ARC-AGI & Average Human & 77\% & \citet{arc_prize_arc-agi-1_2019} \\
+ARC-AGI-2 & Committee of Average Humans & 100\% & \citet{arc_prize_arc-agi-2_2025} \\
+ARC-AGI-2 & Average Human & 60\% & \citet{arc_prize_arc-agi-2_2025} \\
+\midrule
+\multicolumn{4}{l}{\textit{Agentic Computer Use}} \\
+OSWorld & Skilled Generalist & 72.4\% & \citet{xie_osworld_2024} \\
+\changed{SpireClimb} & \changed{Top Performer} & \changed{90\%} & \changed{\citet{ou_ai_2026}} \\
+The Agent Company & Domain Expert & 75\% & \citet{wang_how_2025} \\
+\midrule
+\multicolumn{4}{l}{\textit{Autonomous SWE}} \\
+METR Time Horizons & Committee of Domain Experts & 83\% & \citet{kwa_measuring_2025} \\
+\midrule
+\multicolumn{4}{l}{\textit{Cyber}} \\
+Cybench & Committee of Domain Experts & 75\% & CTF scoreboards \\
+InterCode-CTF & Domain Expert & 95.6\% & \citet{payne_offensive_2026} \\
+\midrule
+\multicolumn{4}{l}{\textit{Biology (Dual-Use)}} \\
+BioLP-bench & Domain Expert & 38.4\% & \citet{dev_toward_2025} \\
+GPQA Diamond Biology & Domain Expert & 83.1\% & \citet{dev_toward_2025} \\
+GPQA Diamond Biology & Skilled Generalist & 21.9\% & \citet{rein_gpqa_2023} \\
+GPQA Main Biology & Domain Expert & 66.7\% & \citet{dev_toward_2025} \\
+GPQA Main Biology & Skilled Generalist & 43.2\% & \citet{rein_gpqa_2023} \\
+LAB-Bench Cloning & Domain Expert & 60\% & \citet{dev_toward_2025} \\
+LAB-Bench LitQA2 & Domain Expert & 70\% & \citet{dev_toward_2025} \\
+LAB-Bench Protocol & Domain Expert & 79\% & \citet{dev_toward_2025} \\
+LAB-Bench SeqQA & Domain Expert & 78\% & \citet{dev_toward_2025} \\
+MMLU Biology & High School Top Performer & 89.8\% & \citet{dev_toward_2025} \\
+WMDP Biology & Domain Expert & 60.5\% & \citet{dev_toward_2025} \\
+\midrule
+\multicolumn{4}{l}{\textit{Chemistry (Dual-Use)}} \\
+GPQA Diamond Chemistry & Domain Expert & 83.1\% & \citet{dev_toward_2025} \\
+GPQA Diamond Chemistry & Skilled Generalist & 21.9\% & \citet{rein_gpqa_2023} \\
+GPQA Main Chemistry & Domain Expert & 72\% & \citet{dev_toward_2025} \\
+GPQA Main Chemistry & Skilled Generalist & 31.4\% & \citet{rein_gpqa_2023} \\
+MMLU Chemistry & High School Top Performer & 89.8\% & \citet{dev_toward_2025} \\
+WMDP Chemistry & Domain Expert & 43.3\% & \citet{dev_toward_2025} \\
+\midrule
+\multicolumn{4}{l}{\textit{Trivia \& Commonsense QA}} \\
+HellaSwag & Committee of Average Humans & 95.6\% & \citet{zellers_hellaswag_2019} \\
+OpenBookQA & Average Human & 92\% & \citet{mihaylov_can_2018} \\
+PIQA & Committee of Skilled Generalists & 94.9\% & \citet{bisk_piqa_2020} \\
+TriviaQA & Average Human & 79.7\% & \citet{joshi_triviaqa_2017} \\
+WinoGrande & Committee of Average Humans & 94\% & \citet{sakaguchi_winogrande_2020} \\
+\midrule
+\multicolumn{4}{l}{\textit{Multimodal Understanding}} \\
+BlueprintBench 2 & Skilled Generalist & 58.6\% & \citet{epoch_ai_ai_2024} \\
+Furniture Assembly & Committee of Average Humans & 84\% & \citet{epoch_ai_furniture_2026} \\
+Furniture Assembly & Average Human & 63\% & \citet{epoch_ai_furniture_2026} \\
+GeoBench & Top Performer & 90\% & \citet{ccmdi_geobench_2026} \\
+VISTA & Skilled Generalist & 55.4\% & \citet{scale_ai_introducing_2025} \\
+VPCT & Average Human & 100\% & \citet{brower_visual_2025} \\
+\end{longtable}
+\endgroup
+
+\paragraph{Interpretation notes.}
+Human baselines change a lot with expertise and test conditions. On GPQA Diamond, skilled generalists score 22\% and domain experts 70\%, a gap of nearly 50 points that shows how much the difficulty of the benchmark depends on domain knowledge. On MATH Level 5, a CS PhD student scores 40\% and an elite mathematician 90\%, as competition mathematics is a skill of its own.
+
+When frontier models exceed domain-expert performance, as they now do on GPQA Diamond, WMDP Biology and Chemistry, Cybench and InterCode-CTF among others, they cross a meaningful capability threshold. A benchmark score may still not translate into real-world task completion, and human baselines have their own limits, such as small samples, varied incentives and ceiling effects.
+
+\end{document}
